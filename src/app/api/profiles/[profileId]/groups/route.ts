@@ -1,14 +1,13 @@
+import { getServerAuthHeader, getServerBaseUrl } from '@/lib/api-server';
+import { HTTP_STATUS_CODE, ListGroupResponse } from '@/lib/types/api';
+import { handleErrorOnServerSideAPICalls, logger } from 'get-elementa-ui';
 import { NextResponse } from 'next/server';
-import { handleErrorOnServerSideAPICalls } from '@/lib/api';
-import { ListGroupResponse, HTTP_STATUS_CODE } from '@/lib/types/api';
-import logger from '@/lib/logger';
 
-/** Handle GET for fetching vault groups count for a specific user profile. */
+/** Handle GET for fetching vault groups for a specific user profile. */
 export async function GET(req: Request) {
     const profileId = req.headers.get('x-profile-id') as string;
-    const headers = await req.headers;
 
-    const targetUrl = `${process.env.SERVER_BASE_URL}/profiles/${profileId}/groups/`;
+    const targetUrl = `${getServerBaseUrl(req)}/profiles/${profileId}/groups/`;
     logger.info(
         `[GET] ${targetUrl} | Fetching vault groups for profile: ${profileId}`
     );
@@ -18,7 +17,7 @@ export async function GET(req: Request) {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: headers.get('Authorization')
+                Authorization: (await getServerAuthHeader(req)) || ''
             }
         });
 

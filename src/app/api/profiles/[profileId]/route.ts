@@ -1,17 +1,17 @@
-import { NextResponse } from 'next/server';
-import { handleErrorOnServerSideAPICalls } from '@/lib/api';
+import { getServerAuthHeader, getServerBaseUrl } from '@/lib/api-server';
 import {
     DeleteProfileResponse,
-    SingleProfileResponse,
-    HTTP_STATUS_CODE
+    HTTP_STATUS_CODE,
+    SingleProfileResponse
 } from '@/lib/types/api';
-import logger from '@/lib/logger';
+import { handleErrorOnServerSideAPICalls, logger } from 'get-elementa-ui';
+import { NextResponse } from 'next/server';
 
 /** Handle [PATCH] /api/v1/profile/:profileId for updating a profile. */
 export async function PATCH(req: Request) {
     const headers = await req.headers;
     const profileId = headers.get('x-profile-id') as string;
-    const targetUrl = `${process.env.SERVER_BASE_URL}/profiles/${profileId}`;
+    const targetUrl = `${getServerBaseUrl(req)}/profiles/${profileId}`;
     const body = await req.json();
 
     logger.info(`[PATCH] | ${targetUrl} | Handling profile update request.`);
@@ -21,7 +21,7 @@ export async function PATCH(req: Request) {
             method: 'PATCH',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: headers.get('Authorization') || ''
+                Authorization: (await getServerAuthHeader(req)) || ''
             },
             body: JSON.stringify(body)
         });
@@ -47,7 +47,7 @@ export async function GET(req: Request) {
     const profileId = req.headers.get('x-profile-id') as string;
     const headers = await req.headers;
 
-    const targetUrl = `${process.env.SERVER_BASE_URL}/profiles/${profileId}`;
+    const targetUrl = `${getServerBaseUrl(req)}/profiles/${profileId}`;
     logger.info(
         `[GET] ${targetUrl} | Fetching profile details for profile: ${profileId}`
     );
@@ -57,7 +57,7 @@ export async function GET(req: Request) {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: headers.get('Authorization')
+                Authorization: (await getServerAuthHeader(req)) || ''
             }
         });
 
@@ -79,7 +79,7 @@ export async function DELETE(req: Request) {
     const profileId = req.headers.get('x-profile-id') as string;
     const headers = await req.headers;
 
-    const targetUrl = `${process.env.SERVER_BASE_URL}/profiles/${profileId}`;
+    const targetUrl = `${getServerBaseUrl(req)}/profiles/${profileId}`;
     logger.info(`[DELETE] ${targetUrl} | Deleting profile ${profileId}`);
 
     try {
@@ -87,7 +87,7 @@ export async function DELETE(req: Request) {
             method: 'DELETE',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: headers.get('Authorization')
+                Authorization: (await getServerAuthHeader(req)) || ''
             }
         });
 

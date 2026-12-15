@@ -1,7 +1,5 @@
 'use client';
 
-import { useDataStore } from '@/lib/data-store';
-import logger from '@/lib/logger';
 import { Delete } from 'elementa-icons';
 import {
     Button,
@@ -13,17 +11,20 @@ import {
     DialogTitle,
     DialogTrigger,
     Input,
+    logger,
     Text
 } from 'get-elementa-ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { useDataStore } from '@/lib/data-store';
+import { apiFetch } from '@/lib/api-client';
 
 /**
  * This function renders the Delete Profile Dialog which allows users to delete an existing profile.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-12-15
  */
 export default function DeleteProfileDialog({
     profileId
@@ -48,15 +49,15 @@ export default function DeleteProfileDialog({
      */
     const handleProfileDeletion = async () => {
         try {
-            const jwtToken = localStorage.getItem('jwtToken');
-            const deleteProfileRes = await fetch(`/api/profiles/${profileId}`, {
-                method: 'DELETE',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-profile-id': profileId,
-                    Authorization: `Bearer ${jwtToken}`
+            const deleteProfileRes = await apiFetch(
+                `/api/profiles/${profileId}`,
+                {
+                    method: 'DELETE',
+                    headers: {
+                        'x-profile-id': profileId
+                    }
                 }
-            });
+            );
 
             if (deleteProfileRes.ok) {
                 toast.success('Profile deleted successfully!');
@@ -96,7 +97,10 @@ export default function DeleteProfileDialog({
                     Delete
                 </Button>
             </DialogTrigger>
-            <DialogContent showCloseButton>
+            <DialogContent
+                showCloseButton
+                className="w-[92vw] max-w-160 sm:w-full"
+            >
                 <DialogHeader>
                     <DialogTitle>
                         Are you sure you want to delete this profile?
@@ -125,7 +129,9 @@ export default function DeleteProfileDialog({
                 </div>
 
                 <DialogFooter>
-                    <DialogClose asChild>Cancel</DialogClose>
+                    <DialogClose asChild>
+                        <Button variant="outline">Cancel</Button>
+                    </DialogClose>
                     <Button
                         variant="destructive"
                         disabled={

@@ -1,25 +1,27 @@
 'use client';
 
 import { useDataStore } from '@/lib/data-store';
-import logger from '@/lib/logger';
-import { THEME } from '@/lib/types/model';
-import useUIStore from '@/lib/ui-store';
 import { profileIcons } from '@/lib/utils';
+import { fetchProfilesFromNetwork } from '@/services/profile/network';
 import { Search } from 'elementa-icons';
 import {
+    ClientSideError,
     EnergySwitcher,
     InputGroup,
     InputGroupAddon,
     InputGroupInput,
+    logger,
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
     Text,
-    ThemeSwitcher
+    ThemeSwitcher,
+    useElementa
 } from 'get-elementa-ui';
 import { isEmpty } from 'lodash';
+import Link from 'next/link';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 
@@ -27,60 +29,38 @@ import { toast } from 'sonner';
  * This function renders the Header component of the app.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-12-15
  */
 export default function Header() {
     // SECTION: Constants and Variables
-    const theme = useUIStore((state) => state.theme);
-    const actions = useUIStore((state) => state.actions);
+    const { energy } = useElementa();
     const activeProfile = useDataStore((state) => state.activeProfile);
     const profiles = useDataStore((state) => state.profiles);
     const dataActions = useDataStore((state) => state.actions);
     // !SECTION: Constants and Variables
 
-    // SECTION: States
-    // !SECTION: States
-
     // SECTION: API Queries
     /**
-     * This function fetches the user profiles from the server and updates the data store.
+     * Fetches the user profiles from the server and updates the data store.
      */
     const fetchUserProfiles = async () => {
-        try {
-            const jwtToken = localStorage.getItem('jwtToken');
+        const res = await fetchProfilesFromNetwork();
+        if (res instanceof ClientSideError) {
+            logger.error('Failed to fetch user profiles:', res.message);
+            toast.error('Failed to fetch user profiles. Please try again.');
+            return;
+        }
 
-            const userProfilesRes = await fetch('/api/profiles', {
-                method: 'GET',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${jwtToken}`
-                }
-            });
-
-            if (userProfilesRes.ok) {
-                const profilesData = await userProfilesRes.json();
-                dataActions.setProfiles(profilesData.data);
-                if (!activeProfile) {
-                    dataActions.setActiveProfile(profilesData.data[0] || null);
-                }
-            } else {
-                toast.error('Failed to fetch user profiles. Please try again.');
-                logger.error('Failed to fetch user profiles.');
-            }
-        } catch (error: any) {
-            toast.error(
-                'Something went wrong while fetching user profiles. Please try again.'
-            );
-            logger.error('Error while fetching user profiles: ', error);
+        dataActions.setProfiles(res.data || []);
+        if (!activeProfile && res.data?.length) {
+            dataActions.setActiveProfile(res.data[0]);
         }
     };
-    // !SECTION API Queries
+    // !SECTION: API Queries
 
     // SECTION: Event Handlers
     /**
-     * This function handles the logic for setting the active profile based on the selected profile ID.
-     *
-     * @param profileId - The ID of the profile to be set as active
+     * Sets the active profile based on the selected profile ID.
      */
     const handleSetActiveProfile = (profileId: string): void => {
         const selectedProfile =
@@ -91,7 +71,7 @@ export default function Header() {
 
     // SECTION: Side Effects
     useEffect(() => {
-        if (!activeProfile) {
+        if (!activeProfile || isEmpty(profiles)) {
             fetchUserProfiles();
         }
     }, []);
@@ -99,18 +79,42 @@ export default function Header() {
 
     // SECTION: UI
     return (
-        <header className="bg-bg-flat-primary sticky top-0 z-10 flex items-center justify-between px-8 py-3 shadow-sm">
-            <InputGroup className="max-w-md">
-                <InputGroupInput
-                    id="inline-start-input"
-                    placeholder="Search..."
-                    className=""
-                />
-                <InputGroupAddon align="inline-start">
-                    <Search className="text-muted-foreground" />
-                </InputGroupAddon>
-            </InputGroup>
-            <div className="flex items-center gap-4">
+        <header className="bg-bg-flat-primary sticky top-0 z-20 flex h-16 items-center justify-between gap-2 px-4 shadow-sm sm:gap-3 sm:px-8">
+            {/* Left: Mobile Energy Logo + Center/Left Search */}
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+                <Link
+                    href="/dashboard"
+                    className="flex shrink-0 items-center gap-2 md:hidden"
+                    aria-label="Keyper Dashboard"
+                >
+                    <img
+                        src={
+                            energy
+                                ? `/icons/logo-small-${energy}.svg`
+                                : '/icons/logo-small-dusk-bloom.svg'
+                        }
+                        alt="Keyper"
+                        className="size-8 shrink-0"
+                    />
+                </Link>
+
+                <InputGroup
+                    className={`flex w-full max-w-45 sm:mx-0 sm:max-w-xs lg:max-w-sm ${
+                        isEmpty(profiles) ? 'ml-auto' : 'mx-auto'
+                    }`}
+                >
+                    <InputGroupInput
+                        id="inline-start-input"
+                        placeholder="Search vault..."
+                    />
+                    <InputGroupAddon align="inline-start">
+                        <Search className="text-text-tertiary size-4" />
+                    </InputGroupAddon>
+                </InputGroup>
+            </div>
+
+            {/* Right: Active Profile Selector, Energy & Theme Switchers (hidden on < 640px; available in Settings) */}
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                 {!isEmpty(profiles) && (
                     <Select
                         value={
@@ -118,15 +122,15 @@ export default function Header() {
                         }
                         onValueChange={(value) => handleSetActiveProfile(value)}
                     >
-                        <SelectTrigger className="border-stroke-active-primary">
-                            <SelectValue placeholder="Select Profile" />
+                        <SelectTrigger className="border-stroke-flat-primary bg-bg-base-primary h-9 w-auto max-w-[120px] sm:max-w-50">
+                            <SelectValue placeholder="Profile" />
                         </SelectTrigger>
                         <SelectContent>
                             {profiles.map((profile) => (
                                 <SelectItem
                                     key={profile.id}
                                     value={profile.id}
-                                    className="my-2 flex items-center gap-2 px-2 py-1"
+                                    className="my-1 flex items-center gap-2 px-2 py-1.5"
                                 >
                                     {(() => {
                                         const iconObj = profileIcons.find(
@@ -136,8 +140,8 @@ export default function Header() {
                                             const IconComponent = iconObj.icon;
                                             return (
                                                 <IconComponent
-                                                    height={20}
-                                                    width={20}
+                                                    height={18}
+                                                    width={18}
                                                     stroke={0}
                                                     className="text-text-primary mr-2"
                                                 />
@@ -145,20 +149,18 @@ export default function Header() {
                                         }
                                         return null;
                                     })()}
-                                    <Text>{profile.name}</Text>
+                                    <Text className="truncate">
+                                        {profile.name}
+                                    </Text>
                                 </SelectItem>
                             ))}
                         </SelectContent>
                     </Select>
                 )}
-                <EnergySwitcher />
-                <ThemeSwitcher
-                    onThemeChange={(newTheme) => {
-                        actions.setTheme(
-                            newTheme === 'dark' ? THEME.GUN_METAL : THEME.AMBER
-                        );
-                    }}
-                />
+                <div className="hidden items-center gap-2 sm:flex [&_div.hidden]:flex! [&_div.hidden]:flex-col!">
+                    <EnergySwitcher />
+                    <ThemeSwitcher />
+                </div>
             </div>
         </header>
     );

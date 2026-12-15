@@ -1,8 +1,7 @@
+import { HTTP_STATUS_CODE } from '@/lib/types/api';
+import { handleErrorOnServerSideAPICalls, logger } from 'get-elementa-ui';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { handleErrorOnServerSideAPICalls } from '@/lib/api';
-import logger from '@/lib/logger';
-import { HTTP_STATUS_CODE } from '@/lib/types/api';
 
 const DEFAULT_SERVER_URL = 'http://localhost:8085';
 

@@ -1,21 +1,26 @@
 'use client';
 
 import { useDataStore } from '@/lib/data-store';
-import logger from '@/lib/logger';
 import { Group, Profile, TOP_NAV_LINKS, VaultEntry } from '@/lib/types/model';
 import useUIStore from '@/lib/ui-store';
 import {
     entryTypeIcons,
     formatKey,
+    getEnergyIllustrationPath,
     groupCategories,
     groupProviders,
     profileIcons
 } from '@/lib/utils';
+import { fetchGroupEntriesCountFromNetwork } from '@/services/group/network';
+import {
+    fetchProfileByIdFromNetwork,
+    fetchProfileEntriesFromNetwork,
+    fetchProfileGroupsFromNetwork
+} from '@/services/profile/network';
 import DeleteProfileDialog from '@/src/app/profiles/[profileId]/DeleteProfileDialog';
 import UpdateProfileDetailsSheet from '@/src/app/profiles/[profileId]/UpdateProfileDetailsSheet';
 import Header from '@/src/components/blocks/header';
 import AppSidebar from '@/src/components/ui/app-sidebar';
-import { format } from 'date-fns';
 import {
     Badge,
     Breadcrumb,
@@ -24,12 +29,18 @@ import {
     BreadcrumbList,
     BreadcrumbSeparator,
     Button,
+    ClientSideError,
+    ErrorState,
+    LoadingState,
+    logger,
     SidebarProvider,
     Text,
     TextVariant,
     Tooltip,
     TooltipContent,
-    TooltipTrigger
+    TooltipTrigger,
+    UI_STATE_ENUM,
+    useElementa
 } from 'get-elementa-ui';
 import { isEmpty } from 'lodash';
 import Image from 'next/image';
@@ -42,17 +53,22 @@ import { toast } from 'sonner';
  * This function renders the SingleProfilePage component which shows the details of a profile.
  *
  * @author Aayush Goyal
- * @created 2026-05-19
+ * @created 2026-12-15
  */
 export default function SingleProfilePage() {
     // SECTION: Constants and Variables
+    const { energy } = useElementa();
     const pathname = usePathname();
     const router = useRouter();
     const actions = useUIStore((state) => state.actions);
     const dataActions = useDataStore((state) => state.actions);
+    const activeProfile = useDataStore((state) => state.activeProfile);
     // !SECTION: Constants and Variables
 
     // SECTION: States
+    const [uiState, setUIState] = useState<UI_STATE_ENUM>(
+        UI_STATE_ENUM.LOADING
+    );
     const [profileDetails, setProfileDetails] = useState<Profile | null>(null);
     const [profileGroups, setProfileGroups] = useState<Group[]>([]);
     const [profileGroupEntriesCount, setProfileGroupEntriesCount] = useState<
@@ -69,185 +85,77 @@ export default function SingleProfilePage() {
      *
      * @param profileId - The ID of the profile to fetch details for.
      */
-    const fetchProfileDetails = async (profileId: string) => {
-        try {
-            const jwtToken = localStorage.getItem('jwtToken');
-            const profileDetailsRes = await fetch(
-                `/api/profiles/${profileId}`,
-                {
-                    method: 'GET',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-profile-id': profileId,
-                        Authorization: `Bearer ${jwtToken}`
-                    }
-                }
-            );
-
-            if (profileDetailsRes.ok) {
-                const profileDetailsData = await profileDetailsRes.json();
-                setProfileDetails(profileDetailsData.data);
-            } else {
-                toast.error(
-                    'Failed to fetch profile details. Please try again.'
-                );
-                logger.error('Failed to fetch profile details.');
-                router.push('/profiles');
-            }
-        } catch (error: any) {
-            logger.error('Error fetching profile details:', error);
-            toast.error('Failed to fetch profile details. Please try again.');
-            router.push('/profiles');
-        }
-    };
-
     /**
-     * This function fetches the vault groups for the profile.
+     * Loads all profile data in parallel and manages UI state.
      *
-     * @param profileId - The ID of the profile to fetch vault groups for.
+     * @param profileId - The ID of the profile to fetch data for.
      */
-    const fetchProfileGroups = async (profileId: string): Promise<void> => {
+    const loadProfileData = async (profileId: string) => {
+        setUIState(UI_STATE_ENUM.LOADING);
         try {
-            const entriesRes = await fetch(
-                `/api/profiles/${profileId}/groups`,
-                {
-                    method: 'GET',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${localStorage.getItem('jwtToken') || ''}`,
-                        'X-Profile-Id': profileId
-                    }
-                }
-            );
-
-            if (entriesRes.ok) {
-                const entriesData = await entriesRes.json();
-                setProfileGroups(entriesData.data);
-            } else {
-                logger.error(
-                    'Failed to fetch groups for profile:',
-                    await entriesRes.text()
-                );
-                setProfileGroups([]);
+            const [detailsRes, groupsRes, entriesRes] = await Promise.all([
+                fetchProfileByIdFromNetwork(profileId),
+                fetchProfileGroupsFromNetwork(profileId),
+                fetchProfileEntriesFromNetwork(profileId)
+            ]);
+            if (
+                detailsRes instanceof ClientSideError ||
+                groupsRes instanceof ClientSideError ||
+                entriesRes instanceof ClientSideError
+            ) {
+                setUIState(UI_STATE_ENUM.ERROR);
+                return;
             }
-        } catch (error: any) {
-            logger.error('Cannot fetch groups for profile:', error);
-            setProfileGroups([]);
+            setProfileDetails(detailsRes.data);
+            setProfileGroups(groupsRes.data || []);
+            setProfileVaultEntries(entriesRes.data || []);
+            setUIState(UI_STATE_ENUM.IDLE);
+        } catch (error) {
+            logger.error('Failed to load profile data:', error);
+            setUIState(UI_STATE_ENUM.ERROR);
         }
     };
 
     /**
-     * This function fetches the vault entries for the profile.
-     *
-     * @param profileId - The ID of the profile to fetch vault entries for.
+     * Fetches entry counts for all groups under this profile.
      */
-    const fetchProfileVaultEntries = async (
-        profileId: string
-    ): Promise<void> => {
-        try {
-            const entriesRes = await fetch(
-                `/api/profiles/${profileId}/entries/`,
-                {
-                    method: 'GET',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${localStorage.getItem('jwtToken') || ''}`,
-                        'X-Profile-Id': profileId
-                    }
-                }
-            );
-
-            if (entriesRes.ok) {
-                const entriesData = await entriesRes.json();
-                setProfileVaultEntries(entriesData.data);
-            } else {
-                logger.error(
-                    'Failed to fetch entries for profile:',
-                    await entriesRes.text()
+    const fetchProfileGroupsEntriesCount = async () => {
+        await Promise.all(
+            profileGroups.map(async (group) => {
+                const countRes = await fetchGroupEntriesCountFromNetwork(
+                    group.id
                 );
-                setProfileVaultEntries([]);
-            }
-        } catch (error: any) {
-            logger.error('Cannot fetch entries for profile:', error);
-            setProfileVaultEntries([]);
-        }
-    };
-
-    /**
-     * This function fetches the count of entries for each group in the profile.
-     */
-    const fetchProfileGroupsEntriesCount = async (): Promise<void> => {
-        for (const group of profileGroups) {
-            setProfileGroupEntriesCount((prev) => {
-                if (!prev.find((count) => count.groupId === group.id)) {
-                    return [...prev, { groupId: group.id, entriesCount: 0 }];
-                }
-                return prev;
-            });
-
-            try {
-                const entriesCountRes = await fetch(
-                    `/api/groups/${group.id}/entries/count`,
-                    {
-                        method: 'GET',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            Authorization: `Bearer ${localStorage.getItem('jwtToken') || ''}`,
-                            'X-Group-Id': group.id
-                        }
-                    }
-                );
-
-                if (entriesCountRes.ok) {
-                    const entriesCountData = await entriesCountRes.json();
-                    setProfileGroupEntriesCount((prev) => {
-                        if (prev.find((count) => count.groupId === group.id)) {
-                            return prev.map((count) =>
-                                count.groupId === group.id
-                                    ? {
-                                          ...count,
-                                          entriesCount: entriesCountData.data
-                                      }
-                                    : count
-                            );
-                        }
-                    });
-                } else {
-                    logger.error(
-                        'Failed to fetch entries count for group:',
-                        await entriesCountRes.text()
+                if (countRes instanceof ClientSideError) return;
+                const countValue = countRes.data ?? 0;
+                setProfileGroupEntriesCount((prev) => {
+                    const existing = prev.find(
+                        (count) => count.groupId === group.id
                     );
-                    setProfileGroupEntriesCount((prev) => {
-                        if (prev.find((count) => count.groupId === group.id)) {
-                            return [
-                                ...prev,
-                                { groupId: group.id, entriesCount: 0 }
-                            ];
-                        }
-                        return prev;
-                    });
-                }
-            } catch (error: any) {
-                logger.error('Cannot fetch entries count for group:', error);
-                setProfileGroupEntriesCount((prev) => [
-                    ...prev,
-                    { groupId: group.id, entriesCount: 0 }
-                ]);
-            }
-        }
+                    if (existing) {
+                        return prev.map((count) =>
+                            count.groupId === group.id
+                                ? { ...count, entriesCount: countValue }
+                                : count
+                        );
+                    }
+                    return [
+                        ...prev,
+                        { groupId: group.id, entriesCount: countValue }
+                    ];
+                });
+            })
+        );
     };
     // !SECTION API Queries
 
     // SECTION: Event Handlers
     /**
      * This function handles the selection of a user profile by setting it as the active profile in the global state.
-     *
-     * @param profile - The profile object to set as active. If null, it indicates a failure in selecting the profile.
      */
     const handleSelectProfile = (profile: Profile | null) => {
         if (profile) {
             dataActions.setActiveProfile(profile);
-            toast.success(`Profile [${profile.name}] selected successfully!`);
+            toast.success(`Profile [${profile.name}] selected as active!`);
         } else {
             toast.error('Failed to select profile. Please try again.');
         }
@@ -260,9 +168,7 @@ export default function SingleProfilePage() {
 
         const profileIdFromPath = pathname.split('/')[2];
         if (profileIdFromPath) {
-            fetchProfileDetails(profileIdFromPath);
-            fetchProfileGroups(profileIdFromPath);
-            fetchProfileVaultEntries(profileIdFromPath);
+            loadProfileData(profileIdFromPath);
         } else {
             router.push('/profiles');
         }
@@ -276,295 +182,425 @@ export default function SingleProfilePage() {
     // !SECTION: Side Effects
 
     // SECTION: UI
+    const isCurrentActive = activeProfile?.id === profileDetails?.id;
+
     return (
-        <div className="min-h-screen transition-colors duration-300">
+        <div className="bg-bg-base-primary min-h-screen transition-colors duration-300">
             <SidebarProvider>
                 <AppSidebar />
-                <div className="w-full pb-2">
+                <div className="w-full pb-8">
                     <Header />
-                    <div className="px-8">
-                        <Breadcrumb className="mt-4">
-                            <BreadcrumbList>
-                                <BreadcrumbLink>
-                                    <Link href="/profiles">Profiles</Link>
-                                </BreadcrumbLink>
-                                <BreadcrumbSeparator />
-                                <BreadcrumbItem>
-                                    {profileDetails?.name}
-                                </BreadcrumbItem>
-                            </BreadcrumbList>
-                        </Breadcrumb>
-                        <div className="py-8">
-                            {/* Header Section */}
-                            <div className="grid grid-cols-[96px_5fr_3fr] items-center justify-between gap-4">
-                                {(() => {
-                                    const iconObj = profileIcons.find(
-                                        (icon) =>
-                                            icon.id === profileDetails?.icon
-                                    );
-                                    if (iconObj && iconObj.icon) {
-                                        const IconComponent = iconObj.icon;
-                                        return (
-                                            <div className="bg-bg-base-accent-primary rounded-sm p-4">
-                                                <IconComponent
-                                                    height={64}
-                                                    width={64}
-                                                    stroke={0}
-                                                    className="text-text-primary"
-                                                />
-                                            </div>
-                                        );
-                                    }
-                                    return null;
-                                })()}
-                                <div className="">
-                                    <Text variant={TextVariant.Caption}>
-                                        VAULT PROFILE
-                                    </Text>
-                                    <Text variant={TextVariant.H2}>
-                                        {profileDetails?.name}
-                                    </Text>
-                                    <Text variant={TextVariant.H5}>
-                                        {profileDetails?.description}
-                                    </Text>
-                                </div>
-                                <div className="flex items-center gap-1 justify-self-end">
-                                    <Button
-                                        onClick={() =>
-                                            handleSelectProfile(profileDetails)
-                                        }
-                                    >
-                                        Select Profile
-                                    </Button>
-                                    {!isEmpty(profileDetails) && (
-                                        <UpdateProfileDetailsSheet
-                                            profileDetails={profileDetails}
-                                            updateProfileDetails={
-                                                setProfileDetails
-                                            }
-                                        />
+                    <div className="px-4 sm:px-8">
+                        {uiState === UI_STATE_ENUM.LOADING ? (
+                            <div className="flex min-h-[calc(100dvh-10rem)] items-center justify-center py-6">
+                                <LoadingState
+                                    text="Loading profile details..."
+                                    illustration={getEnergyIllustrationPath(
+                                        'loading-state',
+                                        energy
                                     )}
-                                    <DeleteProfileDialog
-                                        profileId={profileDetails?.id}
-                                    />
-                                </div>
+                                />
                             </div>
-                            {/* Groups and Entries */}
-                            <div className="my-8 grid grid-cols-2 gap-4">
-                                <div className="bg-bg-raised-secondary rounded-sm p-4 shadow-sm">
-                                    <div className="flex items-center justify-between">
-                                        <Text
-                                            variant={TextVariant.H4}
-                                            color="text-text-accent-primary"
-                                        >
-                                            Profile Groups
-                                        </Text>
-                                        <Button
-                                            variant="ghost"
-                                            onClick={() => {
-                                                dataActions.setActiveProfile(
-                                                    profileDetails
+                        ) : uiState === UI_STATE_ENUM.ERROR ? (
+                            <div className="flex min-h-[calc(100dvh-10rem)] items-center justify-center py-6">
+                                <ErrorState
+                                    heading="Unable to Load Profile"
+                                    text="We couldn't load this profile. Please try again."
+                                    primaryButtonOptions={{
+                                        text: 'Retry',
+                                        onClick: () => {
+                                            const profileIdFromPath =
+                                                pathname.split('/')[2];
+                                            if (profileIdFromPath) {
+                                                loadProfileData(
+                                                    profileIdFromPath
                                                 );
-                                                router.push('/groups');
-                                            }}
-                                        >
-                                            <Text
-                                                variant={TextVariant.H5}
-                                                className="underline"
-                                            >
-                                                {
-                                                    profileGroupEntriesCount.length
-                                                }{' '}
-                                                Groups
-                                            </Text>
-                                        </Button>
-                                    </div>
-                                    {profileGroups.map((group) => (
-                                        <div className="my-4 flex items-center justify-between">
-                                            <div className="flex items-center gap-2">
-                                                <Image
-                                                    src={
-                                                        group.type ===
-                                                        'category'
-                                                            ? groupCategories.find(
-                                                                  (category) =>
-                                                                      category.id ===
-                                                                      group.icon
-                                                              )?.icon
-                                                            : groupProviders.find(
-                                                                  (provider) =>
-                                                                      provider.id ===
-                                                                      group.icon
-                                                              )?.icon
-                                                    }
-                                                    alt={group.name}
-                                                    height={24}
-                                                    width={24}
-                                                />
-                                                <Text
-                                                    variant={TextVariant.Button}
-                                                >
-                                                    {group.name}
-                                                </Text>
-                                                <Badge variant="outline">
-                                                    {group.type
-                                                        .substring(0, 1)
-                                                        .toUpperCase() +
-                                                        group.type.substring(1)}
-                                                </Badge>
-                                            </div>
-                                            <div className="bg-bg-base-accent-secondary flex h-7 items-center justify-center rounded-full px-4 py-2">
-                                                <Text className="font-bold">
-                                                    <span className="font-mono">
-                                                        {profileGroupEntriesCount.find(
-                                                            (count) =>
-                                                                count.groupId ===
-                                                                group.id
-                                                        )?.entriesCount || 0}
-                                                    </span>
-                                                    <span> entries</span>
-                                                </Text>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                                <div className="bg-bg-raised-secondary rounded-sm p-4 shadow-sm">
-                                    <div className="flex items-center justify-between">
-                                        <Text
-                                            variant={TextVariant.H4}
-                                            color="text-text-accent-primary"
-                                        >
-                                            Profile Entries
-                                        </Text>
-                                        <Button
-                                            variant="ghost"
-                                            onClick={() => {
-                                                dataActions.setActiveProfile(
-                                                    profileDetails
-                                                );
-                                                router.push('/vault');
-                                            }}
-                                        >
-                                            <Text
-                                                variant={TextVariant.H5}
-                                                className="underline"
-                                            >
-                                                {profileVaultEntries.length}{' '}
-                                                Vault Entries
-                                            </Text>
-                                        </Button>
-                                    </div>
-                                    {profileVaultEntries
-                                        .slice(0, 5)
-                                        .map((entry) => (
-                                            <div className="my-4 flex items-center justify-between">
+                                            }
+                                        }
+                                    }}
+                                    secondaryButtonOptions={{
+                                        text: 'Go to Profiles',
+                                        onClick: () => router.push('/profiles')
+                                    }}
+                                    illustration={getEnergyIllustrationPath(
+                                        'error-state',
+                                        energy
+                                    )}
+                                />
+                            </div>
+                        ) : (
+                            <div className="flex flex-col gap-6 py-4">
+                                <Breadcrumb>
+                                    <BreadcrumbList>
+                                        <BreadcrumbLink asChild>
+                                            <Link href="/profiles">
+                                                Profiles
+                                            </Link>
+                                        </BreadcrumbLink>
+                                        <BreadcrumbSeparator />
+                                        <BreadcrumbItem>
+                                            {profileDetails?.name}
+                                        </BreadcrumbItem>
+                                    </BreadcrumbList>
+                                </Breadcrumb>
+
+                                {/* Responsive Header Section (TODO.md Item 18) */}
+                                <div className="bg-bg-raised-primary flex flex-col justify-between gap-6 rounded-2xl p-6 shadow-md sm:flex-row sm:items-center">
+                                    <div className="flex min-w-0 flex-col gap-3">
+                                        <div className="flex items-center gap-4 sm:gap-5">
+                                            {(() => {
+                                                const iconObj =
+                                                    profileIcons.find(
+                                                        (icon) =>
+                                                            icon.id ===
+                                                            profileDetails?.icon
+                                                    );
+                                                if (iconObj && iconObj.icon) {
+                                                    const IconComponent =
+                                                        iconObj.icon;
+                                                    return (
+                                                        <div className="bg-bg-base-accent-primary flex size-16 shrink-0 items-center justify-center rounded-2xl p-3">
+                                                            <IconComponent
+                                                                height={44}
+                                                                width={44}
+                                                                stroke={0}
+                                                                className="text-text-accent-primary"
+                                                            />
+                                                        </div>
+                                                    );
+                                                }
+                                                return null;
+                                            })()}
+                                            <div className="flex min-w-0 flex-col gap-1">
                                                 <div className="flex items-center gap-2">
-                                                    <img
-                                                        height={24}
-                                                        width={24}
-                                                        src={entry.icon}
-                                                        alt={entry.name}
-                                                    />
                                                     <Text
                                                         variant={
-                                                            TextVariant.Button
+                                                            TextVariant.Caption
                                                         }
+                                                        className="text-text-tertiary font-semibold uppercase"
                                                     >
-                                                        {entry.name}
+                                                        Vault Profile
                                                     </Text>
+                                                    {isCurrentActive && (
+                                                        <Badge
+                                                            variant="secondary"
+                                                            className="bg-bg-active-fill-accent-primary text-text-accent-primary"
+                                                        >
+                                                            Active
+                                                        </Badge>
+                                                    )}
+                                                    {profileDetails?.isArchived && (
+                                                        <Badge variant="warning">
+                                                            Archived
+                                                        </Badge>
+                                                    )}
                                                 </div>
-                                                {(() => {
-                                                    const iconObj =
-                                                        entryTypeIcons.find(
-                                                            (icon) =>
-                                                                icon.type ===
-                                                                entry.type
-                                                        );
-                                                    if (
-                                                        iconObj &&
-                                                        iconObj.icon
-                                                    ) {
-                                                        const IconComponent =
-                                                            iconObj.icon;
-                                                        return (
-                                                            <Tooltip>
-                                                                <TooltipTrigger>
-                                                                    <div className="bg-bg-base-accent-secondary rounded-sm p-2">
-                                                                        <IconComponent
-                                                                            height={
-                                                                                20
-                                                                            }
-                                                                            width={
-                                                                                20
-                                                                            }
-                                                                            stroke={
-                                                                                0
-                                                                            }
-                                                                            className="text-text-primary"
-                                                                        />
-                                                                    </div>
-                                                                </TooltipTrigger>
-                                                                <TooltipContent>
-                                                                    <Text>
-                                                                        {formatKey(
-                                                                            entry.type
-                                                                        )}
-                                                                    </Text>
-                                                                </TooltipContent>
-                                                            </Tooltip>
-                                                        );
-                                                    }
-                                                    return null;
-                                                })()}
+                                                <Text
+                                                    variant={TextVariant.H2}
+                                                    className="font-heading text-text-primary truncate font-bold"
+                                                >
+                                                    {profileDetails?.name}
+                                                </Text>
+                                                {profileDetails?.description && (
+                                                    <Text
+                                                        variant={
+                                                            TextVariant.Body
+                                                        }
+                                                        className="text-text-tertiary hidden sm:block"
+                                                    >
+                                                        {
+                                                            profileDetails.description
+                                                        }
+                                                    </Text>
+                                                )}
                                             </div>
-                                        ))}
+                                        </div>
+                                        {profileDetails?.description && (
+                                            <Text
+                                                variant={TextVariant.Body}
+                                                className="text-text-tertiary sm:hidden"
+                                            >
+                                                {profileDetails.description}
+                                            </Text>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center gap-2 self-start sm:self-center">
+                                        <Button
+                                            variant={
+                                                isCurrentActive
+                                                    ? 'secondary'
+                                                    : 'default'
+                                            }
+                                            onClick={() =>
+                                                handleSelectProfile(
+                                                    profileDetails
+                                                )
+                                            }
+                                        >
+                                            {isCurrentActive
+                                                ? 'Current Active'
+                                                : 'Select Profile'}
+                                        </Button>
+                                        {!isEmpty(profileDetails) && (
+                                            <UpdateProfileDetailsSheet
+                                                profileDetails={profileDetails!}
+                                                updateProfileDetails={
+                                                    setProfileDetails
+                                                }
+                                            />
+                                        )}
+                                        <DeleteProfileDialog
+                                            profileId={profileDetails?.id || ''}
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Responsive Two-Column Details Grid */}
+                                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                                    {/* Groups in Profile */}
+                                    <div className="bg-bg-raised-primary flex flex-col gap-4 rounded-2xl p-6 shadow-md">
+                                        <div className="flex items-center justify-between pb-1">
+                                            <Text
+                                                variant={TextVariant.H4}
+                                                className="font-heading text-text-primary font-semibold"
+                                            >
+                                                Profile Groups
+                                            </Text>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => {
+                                                    dataActions.setActiveProfile(
+                                                        profileDetails
+                                                    );
+                                                    router.push('/groups');
+                                                }}
+                                            >
+                                                <Text
+                                                    variant={
+                                                        TextVariant.Caption
+                                                    }
+                                                    className="text-text-accent-primary font-medium underline"
+                                                >
+                                                    {profileGroups.length}{' '}
+                                                    Groups
+                                                </Text>
+                                            </Button>
+                                        </div>
+                                        {profileGroups.length === 0 ? (
+                                            <Text
+                                                variant={TextVariant.Body}
+                                                className="text-text-tertiary py-4"
+                                            >
+                                                No groups created under this
+                                                profile yet.
+                                            </Text>
+                                        ) : (
+                                            <div className="divide-stroke-base-primary flex flex-col divide-y">
+                                                {profileGroups.map((group) => (
+                                                    <div
+                                                        key={group.id}
+                                                        className="flex items-center justify-between py-3"
+                                                    >
+                                                        <div className="flex min-w-0 items-center gap-3">
+                                                            <Image
+                                                                src={
+                                                                    group.type ===
+                                                                    'category'
+                                                                        ? groupCategories.find(
+                                                                              (
+                                                                                  category
+                                                                              ) =>
+                                                                                  category.id ===
+                                                                                  group.icon
+                                                                          )
+                                                                              ?.icon ||
+                                                                          ''
+                                                                        : groupProviders.find(
+                                                                              (
+                                                                                  provider
+                                                                              ) =>
+                                                                                  provider.id ===
+                                                                                  group.icon
+                                                                          )
+                                                                              ?.icon ||
+                                                                          ''
+                                                                }
+                                                                alt={group.name}
+                                                                height={24}
+                                                                width={24}
+                                                                className="size-6 object-contain"
+                                                            />
+                                                            <Text
+                                                                variant={
+                                                                    TextVariant.Body
+                                                                }
+                                                                className="text-text-primary truncate font-medium"
+                                                            >
+                                                                {group.name}
+                                                            </Text>
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="hidden text-xs sm:inline-flex"
+                                                            >
+                                                                {group.type
+                                                                    .charAt(0)
+                                                                    .toUpperCase() +
+                                                                    group.type.slice(
+                                                                        1
+                                                                    )}
+                                                            </Badge>
+                                                        </div>
+                                                        <div className="bg-bg-base-accent-secondary text-text-accent-secondary shrink-0 rounded-full px-3 py-1 font-mono text-xs font-medium">
+                                                            {profileGroupEntriesCount.find(
+                                                                (c) =>
+                                                                    c.groupId ===
+                                                                    group.id
+                                                            )?.entriesCount ??
+                                                                0}{' '}
+                                                            entries
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Vault Entries in Profile */}
+                                    <div className="bg-bg-raised-primary flex flex-col gap-4 rounded-2xl p-6 shadow-md">
+                                        <div className="flex items-center justify-between pb-1">
+                                            <Text
+                                                variant={TextVariant.H4}
+                                                className="font-heading text-text-primary font-semibold"
+                                            >
+                                                Vault Entries
+                                            </Text>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => {
+                                                    dataActions.setActiveProfile(
+                                                        profileDetails
+                                                    );
+                                                    router.push('/vault');
+                                                }}
+                                            >
+                                                <Text
+                                                    variant={
+                                                        TextVariant.Caption
+                                                    }
+                                                    className="text-text-accent-primary font-medium underline"
+                                                >
+                                                    {profileVaultEntries.length}{' '}
+                                                    Entries
+                                                </Text>
+                                            </Button>
+                                        </div>
+                                        {profileVaultEntries.length === 0 ? (
+                                            <Text
+                                                variant={TextVariant.Body}
+                                                className="text-text-tertiary py-4"
+                                            >
+                                                No vault entries stored in this
+                                                profile yet.
+                                            </Text>
+                                        ) : (
+                                            <div className="divide-stroke-base-primary flex flex-col divide-y">
+                                                {profileVaultEntries
+                                                    .slice(0, 6)
+                                                    .map((entry) => (
+                                                        <div
+                                                            key={entry.id}
+                                                            className="flex items-center justify-between py-3"
+                                                        >
+                                                            <div className="flex min-w-0 items-center gap-3">
+                                                                {entry.icon ? (
+                                                                    <img
+                                                                        height={
+                                                                            24
+                                                                        }
+                                                                        width={
+                                                                            24
+                                                                        }
+                                                                        src={
+                                                                            entry.icon
+                                                                        }
+                                                                        alt={
+                                                                            entry.name
+                                                                        }
+                                                                        className="size-6 rounded object-contain"
+                                                                    />
+                                                                ) : (
+                                                                    <div className="bg-bg-base-accent-primary text-text-accent-primary flex size-6 items-center justify-center rounded text-xs font-bold uppercase">
+                                                                        {entry.name.substring(
+                                                                            0,
+                                                                            2
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                                <Text
+                                                                    variant={
+                                                                        TextVariant.Body
+                                                                    }
+                                                                    className="text-text-primary truncate font-medium"
+                                                                >
+                                                                    {entry.name}
+                                                                </Text>
+                                                            </div>
+                                                            {(() => {
+                                                                const iconObj =
+                                                                    entryTypeIcons.find(
+                                                                        (
+                                                                            icon
+                                                                        ) =>
+                                                                            icon.type ===
+                                                                            entry.type
+                                                                    );
+                                                                if (
+                                                                    iconObj &&
+                                                                    iconObj.icon
+                                                                ) {
+                                                                    const IconComponent =
+                                                                        iconObj.icon;
+                                                                    return (
+                                                                        <Tooltip>
+                                                                            <TooltipTrigger
+                                                                                asChild
+                                                                            >
+                                                                                <div className="bg-bg-base-accent-secondary text-text-accent-secondary flex size-7 items-center justify-center rounded-lg">
+                                                                                    <IconComponent
+                                                                                        height={
+                                                                                            16
+                                                                                        }
+                                                                                        width={
+                                                                                            16
+                                                                                        }
+                                                                                        stroke={
+                                                                                            0
+                                                                                        }
+                                                                                    />
+                                                                                </div>
+                                                                            </TooltipTrigger>
+                                                                            <TooltipContent>
+                                                                                <Text>
+                                                                                    {formatKey(
+                                                                                        entry.type
+                                                                                    )}
+                                                                                </Text>
+                                                                            </TooltipContent>
+                                                                        </Tooltip>
+                                                                    );
+                                                                }
+                                                                return null;
+                                                            })()}
+                                                        </div>
+                                                    ))}
+                                            </div>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
-                            {/* Profile Metadata and Health */}
-                            <div className="grid grid-cols-2">
-                                {profileDetails && (
-                                    <div className="bg-bg-active-fill-accent-primary grid grid-cols-2 gap-y-2 rounded-sm p-4 shadow-sm">
-                                        <Text
-                                            variant={TextVariant.H4}
-                                            className="col-span-2"
-                                        >
-                                            Profile Metadata
-                                        </Text>
-                                        <div>
-                                            <Text color="text-text-secondary">
-                                                Created At
-                                            </Text>
-                                            <Text variant={TextVariant.Button}>
-                                                {format(
-                                                    profileDetails.createdAt.toString(),
-                                                    'PPP'
-                                                )}
-                                            </Text>
-                                        </div>
-                                        <div>
-                                            <Text color="text-text-secondary">
-                                                Updated At
-                                            </Text>
-                                            <Text variant={TextVariant.Button}>
-                                                {format(
-                                                    profileDetails.updatedAt.toString(),
-                                                    'PPP'
-                                                )}
-                                            </Text>
-                                        </div>
-                                        <div>
-                                            <Text color="text-text-secondary">
-                                                Profile Id
-                                            </Text>
-                                            <Text variant={TextVariant.Button}>
-                                                {profileDetails.id}
-                                            </Text>
-                                        </div>
-                                    </div>
-                                )}
-                                <div></div>
-                            </div>
-                        </div>
+                        )}
                     </div>
                 </div>
             </SidebarProvider>

@@ -1,13 +1,15 @@
 'use client';
 
 import { useDataStore } from '@/lib/data-store';
-import logger from '@/lib/logger';
 import { profileIcons } from '@/lib/utils';
+import { createProfileInNetwork } from '@/services/profile/network';
 import { Add } from 'elementa-icons';
 import {
     Button,
+    ClientSideError,
     Input,
     Label,
+    logger,
     Sheet,
     SheetClose,
     SheetContent,
@@ -19,7 +21,8 @@ import {
     Switch,
     Text,
     Textarea,
-    TextVariant
+    TextVariant,
+    useIsMobile
 } from 'get-elementa-ui';
 import { motion } from 'motion/react';
 import { useState } from 'react';
@@ -30,7 +33,7 @@ import { toast } from 'sonner';
  * create a new profile.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-12-15
  */
 export default function CreateNewProfileSheet({
     isCreateNewProfileSheetOpen,
@@ -43,7 +46,7 @@ export default function CreateNewProfileSheet({
 }) {
     // SECTION: Constants and Variables
     const dataActions = useDataStore((state) => state.actions);
-    const profiles = useDataStore((state) => state.profiles);
+    const isMobile = useIsMobile();
     // !SECTION: Constants and Variables
 
     // SECTION: States
@@ -75,31 +78,17 @@ export default function CreateNewProfileSheet({
                 ) as HTMLTextAreaElement
             ).value;
 
-            const jwtToken = localStorage.getItem('jwtToken');
-            const createProfileRes = await fetch('/api/profiles', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${jwtToken}`
-                },
-                body: JSON.stringify({
-                    name: profileName,
-                    description: profileDescription,
-                    icon: activeIcon,
-                    isArchived
-                })
+            const res = await createProfileInNetwork({
+                name: profileName,
+                description: profileDescription,
+                icon: activeIcon,
+                isArchived
             });
 
-            if (createProfileRes.ok) {
-                const profileData = await createProfileRes.json();
-                dataActions.setProfiles([
-                    ...(profiles || []),
-                    profileData.data
-                ]);
+            if (!(res instanceof ClientSideError) && res.data) {
+                dataActions.addProfile(res.data);
                 toast.success('Profile created successfully!');
                 setIsCreateNewProfileSheetOpen(false);
-            } else {
-                toast.error('Failed to create profile. Please try again.');
             }
         } catch (error: any) {
             toast.error(
@@ -122,33 +111,37 @@ export default function CreateNewProfileSheet({
             {showTrigger && (
                 <SheetTrigger asChild>
                     <motion.div
-                        className="bg-bg-raised-primary flex min-h-72 w-80 cursor-pointer flex-col items-center justify-center gap-4 rounded-md border px-6 py-8 shadow-md active:scale-95"
+                        className="bg-bg-raised-primary border-stroke-base-primary flex h-72 w-full cursor-pointer flex-col items-center justify-center gap-4 rounded-xl border border-dashed p-6 shadow-sm transition-shadow hover:shadow-md active:scale-95"
                         initial={{ scale: 1 }}
-                        whileHover={{ scale: 1.05 }}
+                        whileHover={{ scale: 1.02 }}
                     >
-                        <div className="border-text-primary w-fit rounded-full border border-dashed p-4">
+                        <div className="border-stroke-active-accent-primary bg-bg-base-accent-primary w-fit rounded-full border border-dashed p-4">
                             <Add
-                                className="text-text-primary"
+                                className="text-text-accent-primary"
                                 height={24}
                                 width={24}
                             />
                         </div>
-                        <Text variant={TextVariant.H3}>Create Profile</Text>
-                        <Text className="text-center">
+                        <Text
+                            variant={TextVariant.H3}
+                            color="text-text-accent-primary"
+                        >
+                            Create Profile
+                        </Text>
+                        <Text className="text-text-secondary text-center">
                             Set up a new isolated vault for your specific needs.
                         </Text>
                     </motion.div>
                 </SheetTrigger>
             )}
-            <SheetContent>
+            <SheetContent
+                side={isMobile ? 'bottom' : 'right'}
+                data-lenis-prevent
+                className="max-h-[82dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl p-6 md:max-h-screen md:max-w-md md:rounded-t-none"
+            >
                 <SheetHeader>
-                    <SheetTitle>
-                        <Text
-                            variant={TextVariant.H3}
-                            className="text-text-accent-primary"
-                        >
-                            Create New Profile
-                        </Text>
+                    <SheetTitle className="text-text-accent-primary">
+                        Create New Profile
                     </SheetTitle>
                     <SheetDescription>
                         <Text>
@@ -157,7 +150,12 @@ export default function CreateNewProfileSheet({
                         </Text>
                     </SheetDescription>
                 </SheetHeader>
-                <form className="px-4">
+                <motion.form
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: 'spring', stiffness: 280, damping: 24 }}
+                    className="px-4"
+                >
                     <Label htmlFor="input-profile-name">Profile Name</Label>
                     <Input className="mt-2" id="input-profile-name" />
                     <Label
@@ -203,7 +201,7 @@ export default function CreateNewProfileSheet({
                             }
                         />
                     </div>
-                </form>
+                </motion.form>
                 <SheetFooter>
                     <Button
                         onClick={() => handleCreateProfile()}

@@ -26,10 +26,9 @@ import {
     ToolBox,
     World1
 } from 'elementa-icons';
-import { ENERGY_THEMES } from 'get-elementa-ui';
+import { ENERGY_THEMES, logger } from 'get-elementa-ui';
 import { toast } from 'sonner';
 import { twMerge } from 'tailwind-merge';
-import logger from '@/lib/logger';
 import { EntryCustomFieldValueType } from './types/model';
 
 function cn(...inputs: ClassValue[]) {

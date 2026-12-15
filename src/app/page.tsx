@@ -404,7 +404,7 @@ export default function HomePage() {
                 {/* SECTION: Global Header */}
                 <header className="mx-auto flex w-full max-w-6xl items-center justify-between py-2 sm:py-6">
                     {/* Left: Energy Switcher (with mobile label visibility) */}
-                    <div className="[&_div.hidden]:!flex [&_div.hidden]:!flex-col">
+                    <div className="[&_div.hidden]:flex! [&_div.hidden]:flex-col!">
                         <EnergySwitcher />
                     </div>
 

@@ -1,14 +1,16 @@
 'use client';
 
 import { useDataStore } from '@/lib/data-store';
-import logger from '@/lib/logger';
 import { Profile } from '@/lib/types/model';
 import { profileIcons } from '@/lib/utils';
+import { updateProfileInNetwork } from '@/services/profile/network';
 import { Edit } from 'elementa-icons';
 import {
     Button,
+    ClientSideError,
     Input,
     Label,
+    logger,
     Sheet,
     SheetClose,
     SheetContent,
@@ -20,7 +22,7 @@ import {
     Switch,
     Text,
     Textarea,
-    TextVariant
+    useIsMobile
 } from 'get-elementa-ui';
 import { motion } from 'motion/react';
 import { useState } from 'react';
@@ -35,7 +37,7 @@ type UpdateProfileFields = Pick<
  * This function renders the UpdateProfileDetailsSheet component which is used to update the details of a user profile such as name and avatar.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-12-15
  */
 export default function UpdateProfileDetailsSheet({
     profileDetails,
@@ -46,7 +48,7 @@ export default function UpdateProfileDetailsSheet({
 }) {
     // SECTION: Constants and Variables
     const dataActions = useDataStore((state) => state.actions);
-    const profiles = useDataStore((state) => state.profiles);
+    const isMobile = useIsMobile();
     // !SECTION: Constants and Variables
 
     // SECTION: States
@@ -73,37 +75,18 @@ export default function UpdateProfileDetailsSheet({
      */
     const handleUpdateProfile = async () => {
         try {
-            const jwtToken = localStorage.getItem('jwtToken');
-            const updateProfileRes = await fetch(
-                `/api/profiles/${profileDetails.id}`,
-                {
-                    method: 'PATCH',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${jwtToken}`,
-                        'X-profile-id': profileDetails.id
-                    },
-                    body: JSON.stringify({
-                        name: editProfileDetails.name,
-                        description: editProfileDetails.description,
-                        icon: editProfileDetails.icon,
-                        isArchived: editProfileDetails.isArchived
-                    })
-                }
-            );
+            const res = await updateProfileInNetwork(profileDetails.id, {
+                name: editProfileDetails.name,
+                description: editProfileDetails.description,
+                icon: editProfileDetails.icon,
+                isArchived: editProfileDetails.isArchived
+            });
 
-            if (updateProfileRes.ok) {
-                const profileData = await updateProfileRes.json();
-                dataActions.setProfiles(
-                    profiles.map((p) =>
-                        p.id === profileData.data.id ? profileData.data : p
-                    )
-                );
-                updateProfileDetails(profileData.data);
+            if (!(res instanceof ClientSideError) && res.data) {
+                dataActions.updateProfile(res.data);
+                updateProfileDetails(res.data);
                 toast.success('Profile updated successfully!');
                 setIsSheetOpen(false);
-            } else {
-                toast.error('Failed to update profile. Please try again.');
             }
         } catch (error: any) {
             toast.error(
@@ -129,15 +112,14 @@ export default function UpdateProfileDetailsSheet({
                     Update
                 </Button>
             </SheetTrigger>
-            <SheetContent>
+            <SheetContent
+                side={isMobile ? 'bottom' : 'right'}
+                data-lenis-prevent
+                className="max-h-[82dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl p-6 md:max-h-screen md:max-w-md md:rounded-t-none"
+            >
                 <SheetHeader>
-                    <SheetTitle>
-                        <Text
-                            variant={TextVariant.H3}
-                            className="text-text-accent-primary"
-                        >
-                            Update Profile
-                        </Text>
+                    <SheetTitle className="text-text-accent-primary">
+                        Update Profile
                     </SheetTitle>
                     <SheetDescription>
                         <Text>
@@ -146,7 +128,12 @@ export default function UpdateProfileDetailsSheet({
                         </Text>
                     </SheetDescription>
                 </SheetHeader>
-                <form className="px-4">
+                <motion.form
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: 'spring', stiffness: 280, damping: 24 }}
+                    className="my-4 flex-1 overflow-y-auto px-4"
+                >
                     <Label htmlFor="input-profile-name">Profile Name</Label>
                     <Input
                         className="mt-2"
@@ -212,7 +199,7 @@ export default function UpdateProfileDetailsSheet({
                             }
                         />
                     </div>
-                </form>
+                </motion.form>
                 <SheetFooter>
                     <Button
                         onClick={() => handleUpdateProfile()}

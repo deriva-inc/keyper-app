@@ -1,10 +1,13 @@
 'use client';
 
 import { useDataStore } from '@/lib/data-store';
-import logger from '@/lib/logger';
 import { Profile } from '@/lib/types/model';
 import { profileIcons } from '@/lib/utils';
-import { Badge, Text, TextVariant } from 'get-elementa-ui';
+import {
+    fetchProfileEntriesCountFromNetwork,
+    fetchProfileGroupsCountFromNetwork
+} from '@/services/profile/network';
+import { Badge, ClientSideError, Text, TextVariant } from 'get-elementa-ui';
 import { motion } from 'motion/react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -14,7 +17,7 @@ import { useEffect, useState } from 'react';
  * user profile on the Profiles page.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-12-15
  */
 export default function ProfileCard({
     profile,
@@ -38,66 +41,16 @@ export default function ProfileCard({
      * This function fetches the groups count for the profile.
      */
     const fetchGroupsCount = async (): Promise<void> => {
-        try {
-            const groupsCountRes = await fetch(
-                `/api/profiles/${profile.id}/groups/count`,
-                {
-                    method: 'GET',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${localStorage.getItem('jwtToken') || ''}`,
-                        'X-Profile-Id': profile.id
-                    }
-                }
-            );
-
-            if (groupsCountRes.ok) {
-                const groupsCountData = await groupsCountRes.json();
-                setGroupsCount(groupsCountData.data);
-            } else {
-                logger.error(
-                    'Failed to fetch groups count for profile:',
-                    await groupsCountRes.text()
-                );
-                setGroupsCount(0);
-            }
-        } catch (error: any) {
-            logger.error('Cannot fetch groups count for profile:', error);
-            setGroupsCount(0);
-        }
+        const res = await fetchProfileGroupsCountFromNetwork(profile.id);
+        setGroupsCount(res instanceof ClientSideError ? 0 : res.data || 0);
     };
 
     /**
      * This function fetches the vault entries count for the profile.
      */
     const fetchEntriesCount = async (): Promise<void> => {
-        try {
-            const entriesCountRes = await fetch(
-                `/api/profiles/${profile.id}/entries/count`,
-                {
-                    method: 'GET',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${localStorage.getItem('jwtToken') || ''}`,
-                        'X-Profile-Id': profile.id
-                    }
-                }
-            );
-
-            if (entriesCountRes.ok) {
-                const entriesCountData = await entriesCountRes.json();
-                setEntriesCount(entriesCountData.data);
-            } else {
-                logger.error(
-                    'Failed to fetch entries count for profile:',
-                    await entriesCountRes.text()
-                );
-                setEntriesCount(0);
-            }
-        } catch (error: any) {
-            logger.error('Cannot fetch entries count for profile:', error);
-            setEntriesCount(0);
-        }
+        const res = await fetchProfileEntriesCountFromNetwork(profile.id);
+        setEntriesCount(res instanceof ClientSideError ? 0 : res.data || 0);
     };
     // !SECTION API Queries
 
@@ -114,67 +67,79 @@ export default function ProfileCard({
     // SECTION: UI
     return (
         <motion.div
-            className="bg-bg-raised-primary flex min-h-72 w-80 cursor-pointer flex-col gap-6 rounded-md border px-6 py-8 shadow-md active:scale-95"
+            className="bg-bg-raised-primary flex h-72 w-full cursor-pointer flex-col justify-between rounded-xl p-6 shadow-sm transition-shadow hover:shadow-md active:scale-95"
             key={profile.id}
             role="button"
             onClick={() => router.push(`/profiles/${profile.id}`)}
-            initial={{ scale: 1, y: 20, opacity: 0 }}
+            initial={{ scale: 0.98, y: 16, opacity: 0 }}
             animate={{
                 scale: 1,
                 y: 0,
                 opacity: 1,
-                transition: { duration: 0.3, delay: index * 0.1 }
+                transition: {
+                    type: 'spring',
+                    stiffness: 260,
+                    damping: 22,
+                    delay: Math.min(index * 0.05, 0.3)
+                }
             }}
-            whileHover={{ scale: 1.05 }}
+            whileHover={{ scale: 1.02 }}
         >
-            <div className="flex items-center gap-4">
-                {(() => {
-                    const iconObj = profileIcons.find(
-                        (icon) => icon.id === profile.icon
-                    );
-                    if (iconObj && iconObj.icon) {
-                        const IconComponent = iconObj.icon;
-                        return (
-                            <div className="bg-bg-base-accent-primary rounded-md p-2">
-                                <IconComponent
-                                    height={20}
-                                    width={20}
-                                    stroke={0}
-                                    className="text-text-primary"
-                                />
-                            </div>
+            <div className="flex flex-col gap-4">
+                <div className="flex items-center gap-4">
+                    {(() => {
+                        const iconObj = profileIcons.find(
+                            (icon) => icon.id === profile.icon
                         );
-                    }
-                    return null;
-                })()}
-                {activeProfile && activeProfile.id === profile.id && (
-                    <motion.div
-                        initial={{ opacity: 0, x: 4 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.3 }}
+                        if (iconObj && iconObj.icon) {
+                            const IconComponent = iconObj.icon;
+                            return (
+                                <div className="bg-bg-base-accent-primary rounded-md p-2">
+                                    <IconComponent
+                                        height={20}
+                                        width={20}
+                                        stroke={0}
+                                        className="text-text-primary"
+                                    />
+                                </div>
+                            );
+                        }
+                        return null;
+                    })()}
+                    {activeProfile && activeProfile.id === profile.id && (
+                        <motion.div
+                            initial={{ opacity: 0, x: 4 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ duration: 0.3 }}
+                        >
+                            <Badge className="bg-bg-base-accent-secondary">
+                                Active
+                            </Badge>
+                        </motion.div>
+                    )}
+                    {profile.isArchived && (
+                        <motion.div
+                            initial={{ opacity: 0, x: 4 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ duration: 0.3 }}
+                        >
+                            <Badge variant="warning">Archived</Badge>
+                        </motion.div>
+                    )}
+                </div>
+                <div className="flex flex-col gap-1">
+                    <Text
+                        variant={TextVariant.H3}
+                        color="text-text-accent-primary"
                     >
-                        <Badge className="bg-bg-base-accent-secondary">
-                            Active
-                        </Badge>
-                    </motion.div>
-                )}
-                {profile.isArchived && (
-                    <motion.div
-                        initial={{ opacity: 0, x: 4 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.3 }}
-                    >
-                        <Badge variant="warning">Archived</Badge>
-                    </motion.div>
-                )}
+                        {profile.name}
+                    </Text>
+                    <Text className="text-text-secondary line-clamp-2">
+                        {profile.description}
+                    </Text>
+                </div>
             </div>
-            <div className="flex flex-col gap-1">
-                <Text variant={TextVariant.H3} color="text-text-accent-primary">
-                    {profile.name}
-                </Text>
-                <Text>{profile.description}</Text>
-            </div>
-            <div className="flex items-center gap-8">
+            <div className="mt-auto flex items-center gap-8 pt-4">
                 <div className="flex flex-col gap-0.5">
                     <Text color="text-text-secondary select-none">Groups</Text>
                     <Text className="font-bold select-none">{groupsCount}</Text>

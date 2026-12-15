@@ -20,7 +20,7 @@ import { useEffect, useState } from 'react';
  * This function renders the Profiles page of the app.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-12-15
  */
 export default function ProfilesPage() {
     // SECTION: Constants and Variables
@@ -49,13 +49,13 @@ export default function ProfilesPage() {
 
     // SECTION: UI
     return (
-        <div className="min-h-screen transition-colors duration-300">
+        <div className="bg-bg-base-primary min-h-screen transition-colors duration-300">
             <SidebarProvider>
                 <AppSidebar />
                 <div className="w-full pb-8">
                     <Header />
                     {isEmpty(profiles) ? (
-                        <>
+                        <div className="flex min-h-[calc(100dvh-10rem)] items-center justify-center px-4 py-6">
                             <EmptyState
                                 heading="Oh this is a mixed bag."
                                 text="You like to keep things a little unpredictable."
@@ -75,9 +75,9 @@ export default function ProfilesPage() {
                                 }
                                 showTrigger={false}
                             />
-                        </>
+                        </div>
                     ) : (
-                        <div className="px-8">
+                        <div className="px-4 sm:px-8">
                             <div className="my-8">
                                 <Text
                                     variant={TextVariant.H2}
@@ -91,7 +91,7 @@ export default function ProfilesPage() {
                                     entries.
                                 </Text>
                             </div>
-                            <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-center gap-8">
+                            <div className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
                                 <CreateNewProfileSheet
                                     isCreateNewProfileSheetOpen={
                                         isCreateNewProfileSheetOpen
