@@ -2,8 +2,11 @@
 
 import { useDataStore } from '@/lib/data-store';
 import { Group } from '@/lib/types/model';
+import { deleteGroupFromNetwork } from '@/services/group/network';
 import {
     Button,
+    ClientSideError,
+    cn,
     Dialog,
     DialogClose,
     DialogContent,
@@ -23,7 +26,7 @@ import { toast } from 'sonner';
  * This function renders the Delete Group Dialog which allows users to delete a group.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-16-12
  */
 export default function DeleteGroupDialog({
     groupDetails
@@ -48,20 +51,14 @@ export default function DeleteGroupDialog({
      */
     const handleGroupDeletion = async (): Promise<void> => {
         try {
-            const jwtToken = localStorage.getItem('jwtToken');
-            const deleteGroupRes = await fetch(
-                `/api/groups/${groupDetails.id}`,
-                {
-                    method: 'DELETE',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-group-id': groupDetails.id,
-                        Authorization: `Bearer ${jwtToken}`
-                    }
-                }
+            const deleteGroupRes = await deleteGroupFromNetwork(
+                groupDetails.id
             );
 
-            if (deleteGroupRes.ok) {
+            if (deleteGroupRes instanceof ClientSideError) {
+                toast.error('Failed to delete group. Please try again.');
+                logger.error('Failed to delete group.');
+            } else {
                 toast.success(
                     `Group "${groupDetails.name}" deleted successfully!`
                 );
@@ -69,9 +66,6 @@ export default function DeleteGroupDialog({
                     groups.filter((g) => g.id !== groupDetails.id)
                 );
                 router.push('/groups');
-            } else {
-                toast.error('Failed to delete group. Please try again.');
-                logger.error('Failed to delete group.');
             }
         } catch (error: any) {
             logger.error('Error deleting group:', error);
@@ -92,15 +86,19 @@ export default function DeleteGroupDialog({
             open={isDeleteGroupDialogOpen}
             onOpenChange={setIsDeleteGroupDialogOpen}
         >
-            <DialogTrigger asChild>
-                <Button
-                    variant="destructive"
-                    onClick={() => setIsDeleteGroupDialogOpen(true)}
-                >
-                    Delete Group
-                </Button>
+            <DialogTrigger
+                className={cn(
+                    "focus-visible:border-stroke-active-secondary focus-visible:ring-stroke-active-secondary aria-invalid:ring-destructive/20 aria-invalid:border-destructive font-body group/button inline-flex shrink-0 cursor-pointer items-center justify-center rounded-[8px] border border-transparent py-1 font-bold whitespace-nowrap shadow-md transition-all outline-none select-none focus-visible:ring-3 active:scale-95 disabled:pointer-events-none disabled:opacity-50 aria-invalid:ring-3 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+                    'bg-bg-destructive hover:bg-bg-hover-destructive focus-visible:ring-destructive/20 text-text-destructive focus-visible:border-destructive/40 border-stroke-destructive',
+                    'h-10 gap-1.5 px-3 text-sm has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2'
+                )}
+            >
+                Delete Group
             </DialogTrigger>
-            <DialogContent showCloseButton>
+            <DialogContent
+                showCloseButton
+                className="w-[92vw] max-w-160 sm:w-full"
+            >
                 <DialogHeader>
                     <DialogTitle>
                         Are you sure you want to delete this group?
@@ -123,7 +121,7 @@ export default function DeleteGroupDialog({
                 </div>
 
                 <DialogFooter>
-                    <DialogClose asChild>Cancel</DialogClose>
+                    <DialogClose>Cancel</DialogClose>
                     <Button
                         variant="destructive"
                         disabled={groupName !== groupDetails.name}

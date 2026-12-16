@@ -1,14 +1,14 @@
-import { NextResponse } from 'next/server';
-import { handleErrorOnServerSideAPICalls } from '@/lib/api';
+import { getServerAuthHeader, getServerBaseUrl } from '@/lib/api-server';
 import { HTTP_STATUS_CODE, ListVaultEntriesResponse } from '@/lib/types/api';
-import logger from '@/lib/logger';
+import { handleErrorOnServerSideAPICalls, logger } from 'get-elementa-ui';
+import { NextResponse } from 'next/server';
 
 /** Handle GET requests to retrieve the entries for a specific group. */
 export async function GET(req: Request) {
     const groupId = req.headers.get('x-group-id') as string;
     const headers = await req.headers;
 
-    const targetUrl = `${process.env.SERVER_BASE_URL}/groups/${groupId}/entries`;
+    const targetUrl = `${getServerBaseUrl(req)}/groups/${groupId}/entries`;
     logger.info(`[GET] ${targetUrl} | Fetching entries for group: ${groupId}`);
 
     try {
@@ -16,7 +16,7 @@ export async function GET(req: Request) {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: headers.get('Authorization')
+                Authorization: (await getServerAuthHeader(req)) || ''
             }
         });
 

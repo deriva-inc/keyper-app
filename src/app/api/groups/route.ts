@@ -1,27 +1,25 @@
-import { NextResponse } from 'next/server';
-import { handleErrorOnServerSideAPICalls } from '@/lib/api';
+import { getServerAuthHeader, getServerBaseUrl } from '@/lib/api-server';
 import {
     HTTP_STATUS_CODE,
     ListGroupResponse,
     SingleGroupResponse
 } from '@/lib/types/api';
-import logger from '@/lib/logger';
+import { handleErrorOnServerSideAPICalls, logger } from 'get-elementa-ui';
+import { NextResponse } from 'next/server';
 
 /** Handle creating a new profile group. */
 export async function POST(req: Request) {
-    const targetUrl = `${process.env.SERVER_BASE_URL}/groups`;
+    const targetUrl = `${getServerBaseUrl(req)}/groups`;
     const body = await req.json();
-    const headers = await req.headers;
 
     logger.info(`[POST] | ${targetUrl} | Handling create a new profile group.`);
-    console.log(headers.get('Authorization'));
 
     try {
         const createGroupRes = await fetch(`${targetUrl}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: headers.get('Authorization') || ''
+                Authorization: (await getServerAuthHeader(req)) || ''
             },
             body: JSON.stringify(body)
         });
@@ -41,7 +39,7 @@ export async function POST(req: Request) {
 
 /** Get information for all groups under a user profile. */
 export async function GET(req: Request) {
-    const targetUrl = `${process.env.SERVER_BASE_URL}/groups`;
+    const targetUrl = `${getServerBaseUrl(req)}/groups`;
     const headers = await req.headers;
 
     logger.info(
@@ -55,7 +53,7 @@ export async function GET(req: Request) {
                 method: 'GET',
                 headers: {
                     'Content-Type': 'application/json',
-                    Authorization: headers.get('Authorization') || ''
+                    Authorization: (await getServerAuthHeader(req)) || ''
                 }
             }
         );

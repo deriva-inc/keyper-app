@@ -1,12 +1,19 @@
 # CHANGELOG
 
+### [0.84.0] - 2026-12-15
+
+---
+
+#### Fixed
+
+- Update Profile service with proper architecture and fix all the issues.
+
 ### [0.83.0] - 2026-12-15
 
 ---
 
 #### Added
 
-- Update Profile service with proper architecture and fix all the issues.
 - Complete basic auth flows on the app including Sign In, Sign Out, and Logout of all Devices.
     - Account Recovery:
         - Share unique recovery key to recover lost account later.

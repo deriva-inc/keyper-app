@@ -3,9 +3,11 @@
 import { useDataStore } from '@/lib/data-store';
 import { Group, GroupType } from '@/lib/types/model';
 import { groupCategories, groupProviders, profileIcons } from '@/lib/utils';
+import { updateGroupInNetwork } from '@/services/group/network';
 import { Edit } from 'elementa-icons';
 import {
     Button,
+    ClientSideError,
     Input,
     Label,
     logger,
@@ -25,7 +27,7 @@ import {
     Switch,
     Text,
     Textarea,
-    TextVariant
+    useIsMobile
 } from 'get-elementa-ui';
 import { motion } from 'motion/react';
 import Image from 'next/image';
@@ -37,7 +39,7 @@ import { toast } from 'sonner';
  * update an existing group's details.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-16-12
  */
 export default function UpdateGroupDetailsSheet({
     groupDetails,
@@ -50,6 +52,7 @@ export default function UpdateGroupDetailsSheet({
     const profiles = useDataStore((state) => state.profiles);
     const groups = useDataStore((state) => state.groups);
     const dataActions = useDataStore((state) => state.actions);
+    const isMobile = useIsMobile();
     // !SECTION: Constants and Variables
 
     // SECTION: States
@@ -77,39 +80,25 @@ export default function UpdateGroupDetailsSheet({
      */
     const handleUpdateGroup = async () => {
         try {
-            const jwtToken = localStorage.getItem('jwtToken');
-            const createGroupRes = await fetch(
-                `/api/groups/${groupDetails.id}`,
-                {
-                    method: 'PATCH',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${jwtToken}`,
-                        'X-Group-Id': groupDetails.id
-                    },
-                    body: JSON.stringify({
-                        name: editGroupDetails.name,
-                        description: editGroupDetails.description,
-                        profileId: editGroupDetails.profileId,
-                        type: editGroupDetails.type,
-                        icon: editGroupDetails.icon,
-                        isArchived: editGroupDetails.isArchived
-                    })
-                }
-            );
+            const res = await updateGroupInNetwork(groupDetails.id, {
+                name: editGroupDetails.name,
+                description: editGroupDetails.description,
+                profileId: editGroupDetails.profileId,
+                type: editGroupDetails.type,
+                icon: editGroupDetails.icon,
+                isArchived: editGroupDetails.isArchived
+            });
 
-            if (createGroupRes.ok) {
-                const groupData = await createGroupRes.json();
+            if (!(res instanceof ClientSideError) && res.data) {
+                const updatedGroup = res.data;
                 dataActions.setGroups(
                     groups.map((group) =>
-                        group.id === groupData.data.id ? groupData.data : group
+                        group.id === updatedGroup.id ? updatedGroup : group
                     )
                 );
-                updateGroupDetails(groupData.data);
+                updateGroupDetails(updatedGroup);
                 toast.success('Group updated successfully!');
                 setIsSheetOpen(false);
-            } else {
-                toast.error('Failed to update group. Please try again.');
             }
         } catch (error: any) {
             toast.error(
@@ -135,15 +124,14 @@ export default function UpdateGroupDetailsSheet({
                     Update
                 </Button>
             </SheetTrigger>
-            <SheetContent>
+            <SheetContent
+                side={isMobile ? 'bottom' : 'right'}
+                data-lenis-prevent
+                className="max-h-[82dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl p-6 md:max-h-screen md:max-w-md md:rounded-t-none"
+            >
                 <SheetHeader>
-                    <SheetTitle>
-                        <Text
-                            variant={TextVariant.H3}
-                            className="text-text-accent-primary"
-                        >
-                            Update Group
-                        </Text>
+                    <SheetTitle className="text-text-accent-primary">
+                        Update Group
                     </SheetTitle>
                     <SheetDescription>
                         <Text>
@@ -153,7 +141,12 @@ export default function UpdateGroupDetailsSheet({
                         </Text>
                     </SheetDescription>
                 </SheetHeader>
-                <form className="px-4">
+                <motion.form
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: 'spring', stiffness: 280, damping: 24 }}
+                    className="px-4"
+                >
                     <Label htmlFor="input-group-name">Group Name</Label>
                     <Input
                         className="mt-2"
@@ -329,7 +322,7 @@ export default function UpdateGroupDetailsSheet({
                             }
                         />
                     </div>
-                </form>
+                </motion.form>
                 <SheetFooter>
                     <Button
                         onClick={() => handleUpdateGroup()}

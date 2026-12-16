@@ -1,10 +1,17 @@
 'use client';
 
 import { useDataStore } from '@/lib/data-store';
-import logger from '@/lib/logger';
 import { Group, TOP_NAV_LINKS, VaultEntry } from '@/lib/types/model';
 import useUIStore from '@/lib/ui-store';
-import { groupCategories, groupProviders } from '@/lib/utils';
+import {
+    getEnergyIllustrationPath,
+    groupCategories,
+    groupProviders
+} from '@/lib/utils';
+import {
+    fetchGroupByIdFromNetwork,
+    fetchGroupEntriesFromNetwork
+} from '@/services/group/network';
 import DeleteGroupDialog from '@/src/app/groups/[groupId]/DeleteGroupDialog';
 import GroupDetailsEntryCard from '@/src/app/groups/[groupId]/GroupDetailsEntryCard';
 import UpdateGroupDetailsSheet from '@/src/app/groups/[groupId]/UpdateGroupDetailsSheet';
@@ -18,25 +25,44 @@ import {
     BreadcrumbLink,
     BreadcrumbList,
     BreadcrumbSeparator,
+    ClientSideError,
+    EmptyState,
+    ErrorState,
+    LoadingState,
+    logger,
+    Pagination,
+    PaginationContent,
+    PaginationEllipsis,
+    PaginationItem,
+    PaginationLink,
+    PaginationNext,
+    PaginationPrevious,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
     SidebarProvider,
     Text,
-    TextVariant
+    TextVariant,
+    UI_STATE_ENUM,
+    useElementa
 } from 'get-elementa-ui';
 import { isEmpty } from 'lodash';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import React, { useEffect, useState } from 'react';
 
 /**
  * This function renders the GroupDetailsPage component which shows the details of a group.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-16-12
  */
 export default function GroupDetailsPage() {
     // SECTION: Constants and Variables
+    const { energy } = useElementa();
     const pathname = usePathname();
     const router = useRouter();
     const actions = useUIStore((state) => state.actions);
@@ -44,80 +70,45 @@ export default function GroupDetailsPage() {
     // !SECTION: Constants and Variables
 
     // SECTION: States
-    const [groupDetails, setGroupDetails] = useState<Group>(null);
+    const [uiState, setUIState] = useState<UI_STATE_ENUM>(
+        UI_STATE_ENUM.LOADING
+    );
+    const [groupDetails, setGroupDetails] = useState<Group | null>(null);
     const [groupEntries, setGroupEntries] = useState<VaultEntry[]>([]);
+    const [currentPage, setCurrentPage] = useState<number>(1);
+    const [pageSize, setPageSize] = useState<number>(6);
     // !SECTION: States
 
     // SECTION: API Queries
     /**
-     * This function fetches a single group details from the server.
+     * Loads all group information and manages UI state.
      *
-     * @param groupId - The ID of the group to fetch details for.
+     * @param groupId - The ID of the group to fetch.
      */
-    const fetchGroupDetails = async (groupId: string) => {
+    const loadGroupData = async (groupId: string) => {
+        setUIState(UI_STATE_ENUM.LOADING);
         try {
-            const jwtToken = localStorage.getItem('jwtToken');
-            const groupDetailsRes = await fetch(`/api/groups/${groupId}`, {
-                method: 'GET',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-group-id': groupId,
-                    Authorization: `Bearer ${jwtToken}`
-                }
-            });
-
-            if (groupDetailsRes.ok) {
-                const groupDetailsData = await groupDetailsRes.json();
-                setGroupDetails(groupDetailsData.data);
-            } else {
-                toast.error('Failed to fetch group details. Please try again.');
-                logger.error('Failed to fetch group details.');
-                router.push('/groups');
+            const [detailsRes, entriesRes] = await Promise.all([
+                fetchGroupByIdFromNetwork(groupId),
+                fetchGroupEntriesFromNetwork(groupId)
+            ]);
+            if (
+                detailsRes instanceof ClientSideError ||
+                entriesRes instanceof ClientSideError
+            ) {
+                setUIState(UI_STATE_ENUM.ERROR);
+                return;
             }
-        } catch (error: any) {
-            logger.error('Error fetching group details:', error);
-            toast.error('Failed to fetch group details. Please try again.');
-            router.push('/groups');
+            setGroupDetails(detailsRes.data);
+            setGroupEntries(entriesRes.data || []);
+            setCurrentPage(1);
+            setUIState(UI_STATE_ENUM.SUCCESS);
+        } catch (error) {
+            logger.error('Failed to load group data:', error);
+            setUIState(UI_STATE_ENUM.ERROR);
         }
     };
-
-    /**
-     * This function fetches the vault entries under a group.
-     *
-     * @param groupId - The ID of the group to fetch entries for.
-     */
-    const fetchGroupEntries = async (groupId: string) => {
-        try {
-            const jwtToken = localStorage.getItem('jwtToken');
-            const groupEntriesRes = await fetch(
-                `/api/groups/${groupId}/entries`,
-                {
-                    method: 'GET',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${jwtToken}`,
-                        'x-group-id': groupId
-                    }
-                }
-            );
-
-            if (groupEntriesRes.ok) {
-                const groupEntriesData = await groupEntriesRes.json();
-                setGroupEntries(groupEntriesData.data);
-            } else {
-                toast.error('Failed to fetch group entries. Please try again.');
-                logger.error('Failed to fetch group entries.');
-            }
-        } catch (error: any) {
-            logger.error('Error fetching group entries:', error);
-            toast.error('Failed to fetch group entries. Please try again.');
-            router.push('/groups');
-        }
-    };
-    // !SECTION API Queries
-
-    // SECTION: Event Handlers
-    // !SECTION: Event Handlers
+    // !SECTION: API Queries
 
     // SECTION: Side Effects
     useEffect(() => {
@@ -127,156 +118,480 @@ export default function GroupDetailsPage() {
     useEffect(() => {
         const groupId = pathname.split('/')[2];
         if (groupId) {
-            fetchGroupDetails(groupId);
-            fetchGroupEntries(groupId);
+            loadGroupData(groupId);
         } else {
             router.push('/groups');
         }
     }, [pathname]);
     // !SECTION: Side Effects
 
+    // SECTION: Helpers
+    const totalPages = Math.max(1, Math.ceil(groupEntries.length / pageSize));
+    const paginatedEntries = groupEntries.slice(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize
+    );
+    // !SECTION: Helpers
+
     // SECTION: UI
     return (
-        <div className="min-h-screen transition-colors duration-300">
+        <div className="bg-bg-base-primary min-h-screen transition-colors duration-300">
             <SidebarProvider>
                 <AppSidebar />
-                <div className="w-full pb-2">
+                <div className="w-full pb-8">
                     <Header />
-                    <div className="px-8">
-                        <Breadcrumb className="mt-4">
-                            <BreadcrumbList>
-                                <BreadcrumbLink>
-                                    <Link href="/groups">Groups</Link>
-                                </BreadcrumbLink>
-                                <BreadcrumbSeparator />
-                                <BreadcrumbItem>
-                                    {groupDetails?.name}
-                                </BreadcrumbItem>
-                            </BreadcrumbList>
-                        </Breadcrumb>
-                        <div className="py-8">
-                            {/* Header Section */}
-                            <div className="grid grid-cols-[96px_5fr_3fr] items-center justify-between gap-4">
-                                <div className="bg-bg-base-accent-primary rounded-md p-4">
-                                    <Image
-                                        src={
-                                            groupDetails?.type === 'category'
-                                                ? groupCategories.find(
-                                                      (category) =>
-                                                          category.id ===
-                                                          groupDetails?.icon
-                                                  )?.icon
-                                                : groupProviders.find(
-                                                      (provider) =>
-                                                          provider.id ===
-                                                          groupDetails?.icon
-                                                  )?.icon
+                    <div className="px-4 sm:px-8">
+                        {uiState === UI_STATE_ENUM.LOADING ? (
+                            <div className="flex min-h-[calc(100dvh-10rem)] items-center justify-center py-6">
+                                <LoadingState
+                                    text="Loading group details..."
+                                    illustration={getEnergyIllustrationPath(
+                                        'loading-state',
+                                        energy
+                                    )}
+                                />
+                            </div>
+                        ) : uiState === UI_STATE_ENUM.ERROR ? (
+                            <div className="flex min-h-[calc(100dvh-10rem)] items-center justify-center py-6">
+                                <ErrorState
+                                    heading="Group Not Found"
+                                    text="Failed to load group details or entries."
+                                    primaryButtonOptions={{
+                                        text: 'Retry',
+                                        onClick: () => {
+                                            const groupId =
+                                                pathname.split('/')[2];
+                                            if (groupId) {
+                                                loadGroupData(groupId);
+                                            }
                                         }
-                                        alt={groupDetails?.name}
-                                        height={64}
-                                        width={64}
-                                    />
-                                </div>
-                                <div className="">
-                                    <div className="flex items-center gap-2">
-                                        <Badge
-                                            variant="secondary"
-                                            className="bg-bg-base-accent-secondary"
-                                        >
-                                            {groupDetails?.type
-                                                .substring(0, 1)
-                                                .toUpperCase() +
-                                                groupDetails?.type.substring(1)}
-                                        </Badge>
-                                        {groupDetails?.isArchived && (
-                                            <Badge variant="warning">
-                                                Archived
-                                            </Badge>
+                                    }}
+                                    secondaryButtonOptions={{
+                                        text: 'Go to Groups',
+                                        onClick: () => router.push('/groups')
+                                    }}
+                                    illustration={getEnergyIllustrationPath(
+                                        'error-state',
+                                        energy
+                                    )}
+                                />
+                            </div>
+                        ) : (
+                            <div className="flex flex-col gap-6 py-4">
+                                <Breadcrumb>
+                                    <BreadcrumbList>
+                                        <BreadcrumbLink asChild>
+                                            <Link href="/groups">Groups</Link>
+                                        </BreadcrumbLink>
+                                        <BreadcrumbSeparator />
+                                        <BreadcrumbItem>
+                                            {groupDetails?.name}
+                                        </BreadcrumbItem>
+                                    </BreadcrumbList>
+                                </Breadcrumb>
+
+                                {/* Responsive Header Section */}
+                                <div className="bg-bg-raised-primary flex flex-col justify-between gap-6 rounded-2xl p-6 shadow-md sm:flex-row sm:items-center">
+                                    <div className="flex min-w-0 flex-col gap-3">
+                                        <div className="flex items-center gap-4 sm:gap-5">
+                                            <div className="bg-bg-base-accent-primary flex size-16 shrink-0 items-center justify-center rounded-2xl p-3">
+                                                <Image
+                                                    src={
+                                                        groupDetails?.type ===
+                                                        'category'
+                                                            ? groupCategories.find(
+                                                                  (category) =>
+                                                                      category.id ===
+                                                                      groupDetails?.icon
+                                                              )?.icon || ''
+                                                            : groupProviders.find(
+                                                                  (provider) =>
+                                                                      provider.id ===
+                                                                      groupDetails?.icon
+                                                              )?.icon || ''
+                                                    }
+                                                    alt={
+                                                        groupDetails?.name ||
+                                                        'Group'
+                                                    }
+                                                    height={44}
+                                                    width={44}
+                                                    className="size-11 object-contain"
+                                                />
+                                            </div>
+                                            <div className="flex min-w-0 flex-col gap-1">
+                                                <div className="flex items-center gap-2">
+                                                    <Badge
+                                                        variant="secondary"
+                                                        className="bg-bg-base-accent-secondary"
+                                                    >
+                                                        {groupDetails?.type
+                                                            ? groupDetails.type
+                                                                  .charAt(0)
+                                                                  .toUpperCase() +
+                                                              groupDetails.type.slice(
+                                                                  1
+                                                              )
+                                                            : 'Group'}
+                                                    </Badge>
+                                                    {groupDetails?.isArchived && (
+                                                        <Badge variant="warning">
+                                                            Archived
+                                                        </Badge>
+                                                    )}
+                                                </div>
+                                                <Text
+                                                    variant={TextVariant.H2}
+                                                    className="font-heading text-text-primary truncate font-bold"
+                                                >
+                                                    {groupDetails?.name}
+                                                </Text>
+                                                {groupDetails?.description && (
+                                                    <Text
+                                                        variant={
+                                                            TextVariant.Body
+                                                        }
+                                                        className="text-text-tertiary hidden sm:block"
+                                                    >
+                                                        {
+                                                            groupDetails.description
+                                                        }
+                                                    </Text>
+                                                )}
+                                            </div>
+                                        </div>
+                                        {groupDetails?.description && (
+                                            <Text
+                                                variant={TextVariant.Body}
+                                                className="text-text-tertiary sm:hidden"
+                                            >
+                                                {groupDetails.description}
+                                            </Text>
                                         )}
                                     </div>
-                                    <Text variant={TextVariant.H2}>
-                                        {groupDetails?.name}
-                                    </Text>
-                                    <Text variant={TextVariant.H5}>
-                                        {groupDetails?.description}
-                                    </Text>
+                                    {!isEmpty(groupDetails) && (
+                                        <div className="flex items-center gap-2 self-start sm:self-center">
+                                            <UpdateGroupDetailsSheet
+                                                groupDetails={groupDetails!}
+                                                updateGroupDetails={
+                                                    setGroupDetails
+                                                }
+                                            />
+                                            <DeleteGroupDialog
+                                                groupDetails={groupDetails!}
+                                            />
+                                        </div>
+                                    )}
                                 </div>
-                                {!isEmpty(groupDetails) && (
-                                    <div className="flex items-center gap-2 justify-self-end">
-                                        <UpdateGroupDetailsSheet
-                                            groupDetails={groupDetails}
-                                            updateGroupDetails={setGroupDetails}
-                                        />
-                                        <DeleteGroupDialog
-                                            groupDetails={groupDetails}
-                                        />
+
+                                {/* Responsive Metadata Strip (TODO.md Item 16) */}
+                                {groupDetails && (
+                                    <div className="bg-bg-raised-primary grid grid-cols-2 gap-4 rounded-2xl p-5 shadow-md sm:grid-cols-4">
+                                        <div>
+                                            <Text
+                                                variant={TextVariant.Caption}
+                                                className="text-text-tertiary"
+                                            >
+                                                Created At
+                                            </Text>
+                                            <Text
+                                                variant={TextVariant.Button}
+                                                className="text-text-primary mt-1 block"
+                                            >
+                                                {format(
+                                                    new Date(
+                                                        groupDetails.createdAt
+                                                    ),
+                                                    'PPP'
+                                                )}
+                                            </Text>
+                                        </div>
+                                        <div>
+                                            <Text
+                                                variant={TextVariant.Caption}
+                                                className="text-text-tertiary"
+                                            >
+                                                Updated At
+                                            </Text>
+                                            <Text
+                                                variant={TextVariant.Button}
+                                                className="text-text-primary mt-1 block"
+                                            >
+                                                {format(
+                                                    new Date(
+                                                        groupDetails.updatedAt
+                                                    ),
+                                                    'PPP'
+                                                )}
+                                            </Text>
+                                        </div>
+                                        <div>
+                                            <Text
+                                                variant={TextVariant.Caption}
+                                                className="text-text-tertiary"
+                                            >
+                                                Assigned Profile
+                                            </Text>
+                                            <Text
+                                                variant={TextVariant.Button}
+                                                className="text-text-primary mt-1 block truncate"
+                                            >
+                                                {profiles.find(
+                                                    (profile) =>
+                                                        profile.id ===
+                                                        groupDetails.profileId
+                                                )?.name || 'Default'}
+                                            </Text>
+                                        </div>
+                                        <div>
+                                            <Text
+                                                variant={TextVariant.Caption}
+                                                className="text-text-tertiary"
+                                            >
+                                                Total Credentials
+                                            </Text>
+                                            <Text
+                                                variant={TextVariant.Button}
+                                                className="text-text-primary mt-1 block font-mono"
+                                            >
+                                                {groupEntries.length}{' '}
+                                                {groupEntries.length === 1
+                                                    ? 'entry'
+                                                    : 'entries'}
+                                            </Text>
+                                        </div>
                                     </div>
                                 )}
-                            </div>
-                            {groupDetails && (
-                                <div className="bg-bg-active-fill-accent-primary mt-4 grid grid-cols-[1fr_1fr_2fr_1fr] gap-y-2 rounded-md p-4 shadow-sm">
-                                    <Text
-                                        variant={TextVariant.H4}
-                                        className="col-span-4"
-                                    >
-                                        Group Metadata
-                                    </Text>
-                                    <div>
-                                        <Text color="text-text-secondary">
-                                            Created At
-                                        </Text>
-                                        <Text variant={TextVariant.Button}>
-                                            {format(
-                                                groupDetails.createdAt.toString(),
-                                                'PPP'
-                                            )}
-                                        </Text>
-                                    </div>
-                                    <div>
-                                        <Text color="text-text-secondary">
-                                            Updated At
-                                        </Text>
-                                        <Text variant={TextVariant.Button}>
-                                            {format(
-                                                groupDetails.updatedAt.toString(),
-                                                'PPP'
-                                            )}
-                                        </Text>
-                                    </div>
-                                    <div>
-                                        <Text color="text-text-secondary">
-                                            Group Id
-                                        </Text>
-                                        <Text variant={TextVariant.Button}>
-                                            {groupDetails.id}
-                                        </Text>
-                                    </div>
-                                    <div>
-                                        <Text color="text-text-secondary">
-                                            Profile Name
-                                        </Text>
-                                        <Text variant={TextVariant.Button}>
-                                            {profiles.find(
-                                                (profile) =>
-                                                    profile.id ===
-                                                    groupDetails.profileId
-                                            )?.name || 'N/A'}
-                                        </Text>
-                                    </div>
-                                </div>
-                            )}
 
-                            {/* Entry Cards */}
-                            <div className="my-8 grid gap-4 lg:grid-cols-3 xl:grid-cols-4">
-                                {groupEntries.map((groupEntry, idx: number) => (
-                                    <GroupDetailsEntryCard
-                                        key={groupEntry.id}
-                                        groupEntry={groupEntry}
-                                        index={idx}
-                                    />
-                                ))}
+                                {/* Entry Cards Section */}
+                                <div className="mt-4 flex flex-col gap-4">
+                                    <div className="flex items-center justify-between">
+                                        <Text
+                                            variant={TextVariant.H4}
+                                            className="font-heading text-text-secondary font-semibold"
+                                        >
+                                            Vault Entries ({groupEntries.length}
+                                            )
+                                        </Text>
+                                    </div>
+
+                                    {groupEntries.length === 0 ? (
+                                        <EmptyState
+                                            heading="No Entries in Group"
+                                            text="This group currently holds no vault credentials."
+                                            primaryButtonOptions={{
+                                                text: 'Go to Vault',
+                                                onClick: () =>
+                                                    router.push('/vault')
+                                            }}
+                                        />
+                                    ) : (
+                                        <>
+                                            <div className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
+                                                {paginatedEntries.map(
+                                                    (
+                                                        groupEntry,
+                                                        idx: number
+                                                    ) => (
+                                                        <GroupDetailsEntryCard
+                                                            key={groupEntry.id}
+                                                            groupEntry={
+                                                                groupEntry
+                                                            }
+                                                            index={idx}
+                                                        />
+                                                    )
+                                                )}
+                                            </div>
+
+                                            {/* Pagination and Items per Page (TODO.md Item 12) */}
+                                            <div className="flex flex-col items-center justify-between gap-4 py-3 sm:flex-row">
+                                                <div className="flex items-center gap-3">
+                                                    <Text
+                                                        variant={
+                                                            TextVariant.Caption
+                                                        }
+                                                        className="text-text-tertiary"
+                                                    >
+                                                        Showing{' '}
+                                                        {(currentPage - 1) *
+                                                            pageSize +
+                                                            1}
+                                                        –
+                                                        {Math.min(
+                                                            currentPage *
+                                                                pageSize,
+                                                            groupEntries.length
+                                                        )}{' '}
+                                                        of {groupEntries.length}{' '}
+                                                        entries
+                                                    </Text>
+                                                    <div className="flex items-center gap-2">
+                                                        <Text
+                                                            variant={
+                                                                TextVariant.Caption
+                                                            }
+                                                            className="text-text-tertiary"
+                                                        >
+                                                            Per page:
+                                                        </Text>
+                                                        <Select
+                                                            value={String(
+                                                                pageSize
+                                                            )}
+                                                            onValueChange={(
+                                                                val
+                                                            ) => {
+                                                                setPageSize(
+                                                                    Number(val)
+                                                                );
+                                                                setCurrentPage(
+                                                                    1
+                                                                );
+                                                            }}
+                                                        >
+                                                            <SelectTrigger className="h-8 w-18 text-xs">
+                                                                <SelectValue />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                <SelectItem value="6">
+                                                                    6
+                                                                </SelectItem>
+                                                                <SelectItem value="12">
+                                                                    12
+                                                                </SelectItem>
+                                                                <SelectItem value="24">
+                                                                    24
+                                                                </SelectItem>
+                                                            </SelectContent>
+                                                        </Select>
+                                                    </div>
+                                                </div>
+
+                                                {totalPages > 1 && (
+                                                    <Pagination className="mx-0 w-auto justify-end">
+                                                        <PaginationContent>
+                                                            <PaginationItem>
+                                                                <PaginationPrevious
+                                                                    onClick={(
+                                                                        e
+                                                                    ) => {
+                                                                        e.preventDefault();
+                                                                        if (
+                                                                            currentPage >
+                                                                            1
+                                                                        ) {
+                                                                            setCurrentPage(
+                                                                                currentPage -
+                                                                                    1
+                                                                            );
+                                                                        }
+                                                                    }}
+                                                                    className={
+                                                                        currentPage ===
+                                                                        1
+                                                                            ? 'pointer-events-none opacity-50'
+                                                                            : 'cursor-pointer'
+                                                                    }
+                                                                />
+                                                            </PaginationItem>
+                                                            {Array.from(
+                                                                {
+                                                                    length: totalPages
+                                                                },
+                                                                (_, i) => i + 1
+                                                            )
+                                                                .filter(
+                                                                    (p) =>
+                                                                        p ===
+                                                                            1 ||
+                                                                        p ===
+                                                                            totalPages ||
+                                                                        Math.abs(
+                                                                            p -
+                                                                                currentPage
+                                                                        ) <= 1
+                                                                )
+                                                                .map(
+                                                                    (
+                                                                        p,
+                                                                        idx,
+                                                                        arr
+                                                                    ) => (
+                                                                        <React.Fragment
+                                                                            key={
+                                                                                p
+                                                                            }
+                                                                        >
+                                                                            {idx >
+                                                                                0 &&
+                                                                                arr[
+                                                                                    idx -
+                                                                                        1
+                                                                                ] !==
+                                                                                    p -
+                                                                                        1 && (
+                                                                                    <PaginationItem>
+                                                                                        <PaginationEllipsis />
+                                                                                    </PaginationItem>
+                                                                                )}
+                                                                            <PaginationItem>
+                                                                                <PaginationLink
+                                                                                    isActive={
+                                                                                        currentPage ===
+                                                                                        p
+                                                                                    }
+                                                                                    onClick={(
+                                                                                        e
+                                                                                    ) => {
+                                                                                        e.preventDefault();
+                                                                                        setCurrentPage(
+                                                                                            p
+                                                                                        );
+                                                                                    }}
+                                                                                    className="cursor-pointer"
+                                                                                >
+                                                                                    {
+                                                                                        p
+                                                                                    }
+                                                                                </PaginationLink>
+                                                                            </PaginationItem>
+                                                                        </React.Fragment>
+                                                                    )
+                                                                )}
+                                                            <PaginationItem>
+                                                                <PaginationNext
+                                                                    onClick={(
+                                                                        e
+                                                                    ) => {
+                                                                        e.preventDefault();
+                                                                        if (
+                                                                            currentPage <
+                                                                            totalPages
+                                                                        ) {
+                                                                            setCurrentPage(
+                                                                                currentPage +
+                                                                                    1
+                                                                            );
+                                                                        }
+                                                                    }}
+                                                                    className={
+                                                                        currentPage ===
+                                                                        totalPages
+                                                                            ? 'pointer-events-none opacity-50'
+                                                                            : 'cursor-pointer'
+                                                                    }
+                                                                />
+                                                            </PaginationItem>
+                                                        </PaginationContent>
+                                                    </Pagination>
+                                                )}
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
                             </div>
-                        </div>
+                        )}
                     </div>
                 </div>
             </SidebarProvider>

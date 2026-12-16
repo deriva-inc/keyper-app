@@ -1,14 +1,14 @@
+import { getServerAuthHeader, getServerBaseUrl } from '@/lib/api-server';
+import { CountResponse, HTTP_STATUS_CODE } from '@/lib/types/api';
+import { handleErrorOnServerSideAPICalls, logger } from 'get-elementa-ui';
 import { NextResponse } from 'next/server';
-import { handleErrorOnServerSideAPICalls } from '@/lib/api';
-import { HTTP_STATUS_CODE, CountResponse } from '@/lib/types/api';
-import logger from '@/lib/logger';
 
 /** Handle GET requests to retrieve the count of entries for a specific group. */
 export async function GET(req: Request) {
     const groupId = req.headers.get('x-group-id') as string;
     const headers = await req.headers;
 
-    const targetUrl = `${process.env.SERVER_BASE_URL}/groups/${groupId}/entries/count`;
+    const targetUrl = `${getServerBaseUrl(req)}/groups/${groupId}/entries/count`;
     logger.info(
         `[GET] ${targetUrl} | Fetching entries count for group: ${groupId}`
     );
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: headers.get('Authorization')
+                Authorization: (await getServerAuthHeader(req)) || ''
             }
         });
 

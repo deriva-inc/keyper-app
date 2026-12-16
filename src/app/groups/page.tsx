@@ -1,18 +1,24 @@
 'use client';
 
 import { useDataStore } from '@/lib/data-store';
-import logger from '@/lib/logger';
 import { Group, TOP_NAV_LINKS } from '@/lib/types/model';
 import useUIStore from '@/lib/ui-store';
+import { getEnergyIllustrationPath } from '@/lib/utils';
+import { fetchGroupsFromNetwork } from '@/services/group/network';
 import CreateNewGroupSheet from '@/src/app/groups/CreateNewGroupSheet';
 import GroupCard from '@/src/app/groups/GroupCard';
 import Header from '@/src/components/blocks/header';
 import AppSidebar from '@/src/components/ui/app-sidebar';
 import {
+    ClientSideError,
     EmptyState,
+    ErrorState,
+    LoadingState,
     SidebarProvider,
     Text,
-    TextVariant
+    TextVariant,
+    UI_STATE_ENUM,
+    useElementa
 } from 'get-elementa-ui';
 import { isEmpty } from 'lodash';
 import { useEffect, useState } from 'react';
@@ -22,10 +28,11 @@ import { toast } from 'sonner';
  * This function renders the Groups page on the app.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-16-12
  */
 export default function GroupsPage() {
     // SECTION: Constants and Variables
+    const { energy } = useElementa();
     const actions = useUIStore((state) => state.actions);
     const dataActions = useDataStore((state) => state.actions);
     const activeProfile = useDataStore((state) => state.activeProfile);
@@ -33,6 +40,9 @@ export default function GroupsPage() {
     // !SECTION: Constants and Variables
 
     // SECTION: States
+    const [uiState, setUIState] = useState<UI_STATE_ENUM>(
+        UI_STATE_ENUM.LOADING
+    );
     const [isCreateNewGroupSheetOpen, setIsCreateNewGroupSheetOpen] =
         useState(false);
     // !SECTION: States
@@ -44,28 +54,14 @@ export default function GroupsPage() {
      * @param profileId - The ID of the profile for which to fetch groups.
      */
     const fetchGroupsForProfile = async (profileId: string) => {
-        try {
-            const jwtToken = localStorage.getItem('jwtToken');
-            const groupsRes = await fetch(`/api/groups`, {
-                method: 'GET',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${jwtToken}`,
-                    'x-profile-id': profileId
-                }
-            });
-
-            const groupsData = await groupsRes.json();
-            if (groupsRes.ok) {
-                dataActions.setGroups(groupsData.data);
-            } else {
-                toast.error('Failed to fetch groups. Please try again.');
-                logger.error('Failed to fetch groups.');
-            }
-        } catch (error) {
-            toast.error('Failed to fetch groups. Please try again.');
-            logger.error('Error fetching groups:', error);
+        setUIState(UI_STATE_ENUM.LOADING);
+        const res = await fetchGroupsFromNetwork(profileId);
+        if (res instanceof ClientSideError) {
+            setUIState(UI_STATE_ENUM.ERROR);
+            return;
         }
+        dataActions.setGroups(res.data || []);
+        setUIState(UI_STATE_ENUM.SUCCESS);
     };
     // !SECTION API Queries
 
@@ -90,13 +86,44 @@ export default function GroupsPage() {
 
     // SECTION: UI
     return (
-        <div className="min-h-screen transition-colors duration-300">
+        <div className="bg-bg-base-primary min-h-screen transition-colors duration-300">
             <SidebarProvider>
                 <AppSidebar />
                 <div className="w-full pb-8">
                     <Header />
-                    {isEmpty(groups) ? (
-                        <>
+                    {uiState === UI_STATE_ENUM.LOADING ? (
+                        <div className="flex min-h-[calc(100dvh-10rem)] items-center justify-center py-6">
+                            <LoadingState
+                                text="Loading groups..."
+                                illustration={getEnergyIllustrationPath(
+                                    'loading-state',
+                                    energy
+                                )}
+                            />
+                        </div>
+                    ) : uiState === UI_STATE_ENUM.ERROR ? (
+                        <div className="flex min-h-[calc(100dvh-10rem)] items-center justify-center py-6">
+                            <ErrorState
+                                heading="Unable to Load Groups"
+                                text="An error occurred while loading your groups."
+                                primaryButtonOptions={{
+                                    text: 'Retry',
+                                    onClick: () => {
+                                        if (activeProfile) {
+                                            fetchGroupsForProfile(
+                                                activeProfile.id
+                                            );
+                                        }
+                                    }
+                                }}
+                                illustration={getEnergyIllustrationPath(
+                                    'error-state',
+                                    energy
+                                )}
+                            />
+                        </div>
+                    ) : isEmpty(groups) ? (
+                        <div className="flex min-h-[calc(100dvh-10rem)] items-center justify-center px-4 py-6">
                             <EmptyState
                                 heading="Things are empty here!"
                                 text="There are no active groups in this profile. Start by creating one."
@@ -116,9 +143,9 @@ export default function GroupsPage() {
                                 }
                                 showTrigger={false}
                             />
-                        </>
+                        </div>
                     ) : (
-                        <div className="px-8">
+                        <div className="px-4 sm:px-8">
                             <div className="my-8">
                                 <Text
                                     variant={TextVariant.H2}
@@ -132,7 +159,7 @@ export default function GroupsPage() {
                                     organization.
                                 </Text>
                             </div>
-                            <div className="mt-8 grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-center gap-8">
+                            <div className="mt-8 grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
                                 <CreateNewGroupSheet
                                     isCreateNewGroupSheetOpen={
                                         isCreateNewGroupSheetOpen

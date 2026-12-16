@@ -1,14 +1,16 @@
 'use client';
 
 import { useDataStore } from '@/lib/data-store';
-import logger from '@/lib/logger';
 import { GroupType } from '@/lib/types/model';
 import { groupCategories, groupProviders, profileIcons } from '@/lib/utils';
+import { createGroupInNetwork } from '@/services/group/network';
 import { Add } from 'elementa-icons';
 import {
     Button,
+    ClientSideError,
     Input,
     Label,
+    logger,
     Select,
     SelectContent,
     SelectItem,
@@ -25,7 +27,8 @@ import {
     Switch,
     Text,
     Textarea,
-    TextVariant
+    TextVariant,
+    useIsMobile
 } from 'get-elementa-ui';
 import { motion } from 'motion/react';
 import Image from 'next/image';
@@ -37,7 +40,7 @@ import { toast } from 'sonner';
  * create a new group.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-16-12
  */
 export default function CreateNewGroupSheet({
     isCreateNewGroupSheetOpen,
@@ -53,6 +56,7 @@ export default function CreateNewGroupSheet({
     const profiles = useDataStore((state) => state.profiles);
     const groups = useDataStore((state) => state.groups);
     const dataActions = useDataStore((state) => state.actions);
+    const isMobile = useIsMobile();
     // !SECTION: Constants and Variables
 
     // SECTION: States
@@ -83,30 +87,19 @@ export default function CreateNewGroupSheet({
                 ) as HTMLTextAreaElement
             ).value;
 
-            const jwtToken = localStorage.getItem('jwtToken');
-            const createGroupRes = await fetch('/api/groups', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${jwtToken}`
-                },
-                body: JSON.stringify({
-                    name: groupName,
-                    description: groupDescription,
-                    profileId: activeProfile?.id,
-                    type: groupType,
-                    icon: activeIcon,
-                    isArchived
-                })
+            const res = await createGroupInNetwork({
+                name: groupName,
+                description: groupDescription,
+                profileId: activeProfile?.id || '',
+                type: groupType,
+                icon: activeIcon,
+                isArchived
             });
 
-            if (createGroupRes.ok) {
-                const groupData = await createGroupRes.json();
-                dataActions.setGroups([...groups, groupData.data]);
+            if (!(res instanceof ClientSideError) && res.data) {
+                dataActions.addGroup(res.data);
                 toast.success('Group created successfully!');
                 setIsCreateNewGroupSheetOpen(false);
-            } else {
-                toast.error('Failed to create group. Please try again.');
             }
         } catch (error: any) {
             toast.error(
@@ -129,33 +122,37 @@ export default function CreateNewGroupSheet({
             {showTrigger && (
                 <SheetTrigger asChild>
                     <motion.div
-                        className="bg-bg-raised-primary flex min-h-64 w-80 cursor-pointer flex-col items-center justify-center gap-4 rounded-md border px-6 py-8 shadow-md active:scale-95"
+                        className="bg-bg-raised-primary border-stroke-base-primary flex h-72 w-full cursor-pointer flex-col items-center justify-center gap-4 rounded-xl border border-dashed p-6 shadow-sm transition-shadow hover:shadow-md active:scale-95"
                         initial={{ scale: 1 }}
-                        whileHover={{ scale: 1.05 }}
+                        whileHover={{ scale: 1.02 }}
                     >
-                        <div className="border-text-primary w-fit rounded-full border border-dashed p-4">
+                        <div className="border-stroke-active-accent-primary bg-bg-base-accent-primary w-fit rounded-full border border-dashed p-4">
                             <Add
-                                className="text-text-primary"
+                                className="text-text-accent-primary"
                                 height={24}
                                 width={24}
                             />
                         </div>
-                        <Text variant={TextVariant.H3}>Create Group</Text>
-                        <Text className="text-center">
+                        <Text
+                            variant={TextVariant.H3}
+                            color="text-text-accent-primary"
+                        >
+                            Create Group
+                        </Text>
+                        <Text className="text-text-secondary text-center">
                             Set up a new isolated vault for your specific needs.
                         </Text>
                     </motion.div>
                 </SheetTrigger>
             )}
-            <SheetContent>
+            <SheetContent
+                side={isMobile ? 'bottom' : 'right'}
+                data-lenis-prevent
+                className="max-h-[82dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl p-6 md:max-h-screen md:max-w-md md:rounded-t-none"
+            >
                 <SheetHeader>
-                    <SheetTitle>
-                        <Text
-                            variant={TextVariant.H3}
-                            className="text-text-accent-primary"
-                        >
-                            Create New Group
-                        </Text>
+                    <SheetTitle className="text-text-accent-primary">
+                        Create New Group
                     </SheetTitle>
                     <SheetDescription>
                         <Text>
@@ -164,7 +161,12 @@ export default function CreateNewGroupSheet({
                         </Text>
                     </SheetDescription>
                 </SheetHeader>
-                <form className="px-4">
+                <motion.form
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: 'spring', stiffness: 280, damping: 24 }}
+                    className="px-4"
+                >
                     <Label htmlFor="input-group-name">Group Name</Label>
                     <Input className="mt-2" id="input-group-name" />
                     <Label
@@ -309,7 +311,7 @@ export default function CreateNewGroupSheet({
                             }
                         />
                     </div>
-                </form>
+                </motion.form>
                 <SheetFooter>
                     <Button
                         onClick={() => handleCreateGroup()}

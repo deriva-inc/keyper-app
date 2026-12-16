@@ -8,7 +8,7 @@ import { format } from 'date-fns';
 import { Calendar } from 'elementa-icons';
 import {
     Button,
-    Separator,
+    logger,
     Text,
     TextVariant,
     Tooltip,
@@ -18,12 +18,13 @@ import {
 import { Globe, Mail, User } from 'lucide-react';
 import { motion } from 'motion/react';
 import Link from 'next/link';
+import { toast } from 'sonner';
 
 /**
  * This function renders the Entry details card on the Group Details page.
  *
  * @author Aayush Goyal
- * @created 2026-11-12
+ * @created 2026-16-12
  */
 export default function GroupDetailsEntryCard({
     groupEntry,
@@ -32,15 +33,6 @@ export default function GroupDetailsEntryCard({
     groupEntry: VaultEntry;
     index: number;
 }) {
-    // SECTION: Constants and Variables
-    // !SECTION: Constants and Variables
-
-    // SECTION: States
-    // !SECTION: States
-
-    // SECTION: API Queries
-    // !SECTION API Queries
-
     // SECTION: Event Handlers
     /**
      * This function handles the logic for copying the decrypted password of a vault entry to the clipboard.
@@ -55,123 +47,155 @@ export default function GroupDetailsEntryCard({
             );
 
             copyToClipboard(plainText);
-        } catch (err) {
-            console.error(
-                'Decryption failed! Did you use the wrong Master Key?',
-                err
+        } catch (err: any) {
+            logger.error('Failed to decrypt password:', err);
+            toast.error(
+                err?.message?.includes('HTTPS') ||
+                    err?.message?.includes('session')
+                    ? err.message
+                    : 'Decryption failed! Please sign in again with your Master Key.'
             );
         }
     };
     // !SECTION: Event Handlers
 
-    // SECTION: Side Effects
-    // !SECTION: Side Effects
-
     // SECTION: UI
     return (
         <motion.div
-            className="bg-bg-raised-secondary w-full rounded-md p-4 shadow-sm"
-            role="button"
-            initial={{ scale: 1, y: 20, opacity: 0 }}
+            className="bg-bg-raised-primary flex h-full w-full flex-col justify-between rounded-2xl p-5 shadow-md transition-shadow hover:shadow-lg"
+            initial={{ scale: 1, y: 16, opacity: 0 }}
             animate={{
                 scale: 1,
                 y: 0,
                 opacity: 1,
-                transition: { duration: 0.3, delay: index * 0.1 }
+                transition: { duration: 0.25, delay: index * 0.05 }
             }}
-            whileHover={{ scale: 1.05 }}
+            whileHover={{ y: -2 }}
         >
-            <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                    <img
-                        src={groupEntry.icon}
-                        alt={groupEntry.name}
-                        height={32}
-                        width={32}
-                    />
-                    <div>
-                        <Text variant={TextVariant.Button}>
-                            {groupEntry.name}
-                        </Text>
-                        <Text className="line-clamp-2">
-                            {groupEntry.description}
-                        </Text>
+            <div>
+                <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                        {groupEntry.icon ? (
+                            <img
+                                src={groupEntry.icon}
+                                alt={groupEntry.name}
+                                height={32}
+                                width={32}
+                                className="size-8 shrink-0 rounded-lg object-contain"
+                            />
+                        ) : (
+                            <div className="bg-bg-base-accent-primary text-text-accent-primary flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold uppercase">
+                                {groupEntry.name.substring(0, 2)}
+                            </div>
+                        )}
+                        <div className="min-w-0">
+                            <Text
+                                variant={TextVariant.H5}
+                                className="font-heading text-text-primary truncate font-semibold"
+                            >
+                                {groupEntry.name}
+                            </Text>
+                            {groupEntry.description && (
+                                <Text
+                                    variant={TextVariant.Caption}
+                                    className="text-text-tertiary line-clamp-1"
+                                >
+                                    {groupEntry.description}
+                                </Text>
+                            )}
+                        </div>
                     </div>
-                </div>
-                {(() => {
-                    const iconObj = entryTypeIcons.find(
-                        (icon) => icon.type === groupEntry.type
-                    );
-                    if (iconObj && iconObj.icon) {
-                        const IconComponent = iconObj.icon;
-                        return (
-                            <Tooltip>
-                                <TooltipTrigger>
-                                    <div className="bg-bg-base-accent-secondary rounded-md p-2">
-                                        <IconComponent
-                                            height={20}
-                                            width={20}
-                                            stroke={0}
-                                            className="text-text-primary"
-                                        />
-                                    </div>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                    <Text>{formatKey(groupEntry.type)}</Text>
-                                </TooltipContent>
-                            </Tooltip>
+
+                    {(() => {
+                        const iconObj = entryTypeIcons.find(
+                            (icon) => icon.type === groupEntry.type
                         );
-                    }
-                    return null;
-                })()}
-            </div>
-            <Separator className="bg-bg-active-secondary my-4" />
-            <div className="my-4 flex flex-col gap-4">
-                <div className="flex items-center gap-1">
-                    <Globe className="text-text-secondary" />
-                    <Text color="text-text-secondary">Website: </Text>
-                    <Link
-                        href={groupEntry.websiteUrl}
-                        className="font-body text-text-info text-sm font-medium underline"
-                    >
-                        {groupEntry.websiteUrl}
-                    </Link>
+                        if (iconObj && iconObj.icon) {
+                            const IconComponent = iconObj.icon;
+                            return (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <div className="bg-bg-base-accent-secondary text-text-accent-secondary flex size-8 shrink-0 items-center justify-center rounded-lg">
+                                            <IconComponent
+                                                height={16}
+                                                width={16}
+                                                stroke={0}
+                                            />
+                                        </div>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        <Text>
+                                            {formatKey(groupEntry.type)}
+                                        </Text>
+                                    </TooltipContent>
+                                </Tooltip>
+                            );
+                        }
+                        return null;
+                    })()}
                 </div>
-                <div className="flex items-center gap-1">
-                    <Mail className="text-text-secondary" />
-                    <Text color="text-text-secondary">Email: </Text>
-                    <Link
-                        href={groupEntry.email}
-                        className="font-body text-text-info text-sm font-medium underline"
-                    >
-                        {groupEntry.email}
-                    </Link>
-                </div>
-                {(groupEntry.userId || groupEntry.userName) && (
-                    <div className="flex items-center gap-1">
-                        <User className="text-text-secondary" />
-                        <Text color="text-text-secondary">
-                            User ID/Username:{' '}
-                        </Text>
-                        <Text className="font-medium">
-                            {groupEntry.userId ?? groupEntry.userName ?? 'N/A'}
+
+                <div className="mt-4 flex flex-col gap-2.5">
+                    {groupEntry.websiteUrl && (
+                        <div className="flex items-center gap-2 truncate text-xs">
+                            <Globe className="text-text-tertiary size-3.5 shrink-0" />
+                            <Link
+                                href={groupEntry.websiteUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-text-info font-body truncate hover:underline"
+                            >
+                                {groupEntry.websiteUrl.replace(
+                                    /^https?:\/\//,
+                                    ''
+                                )}
+                            </Link>
+                        </div>
+                    )}
+                    {groupEntry.email && (
+                        <div className="flex items-center gap-2 truncate text-xs">
+                            <Mail className="text-text-tertiary size-3.5 shrink-0" />
+                            <Text
+                                variant={TextVariant.Caption}
+                                className="text-text-secondary truncate"
+                            >
+                                {groupEntry.email}
+                            </Text>
+                        </div>
+                    )}
+                    {(groupEntry.userId || groupEntry.userName) && (
+                        <div className="flex items-center gap-2 truncate text-xs">
+                            <User className="text-text-tertiary size-3.5 shrink-0" />
+                            <Text
+                                variant={TextVariant.Caption}
+                                className="text-text-secondary truncate font-mono"
+                            >
+                                {groupEntry.userId ?? groupEntry.userName}
+                            </Text>
+                        </div>
+                    )}
+                    <div className="flex items-center gap-2 text-xs">
+                        <Calendar className="text-text-tertiary size-3.5 shrink-0" />
+                        <Text
+                            variant={TextVariant.Caption}
+                            className="text-text-tertiary"
+                        >
+                            Updated{' '}
+                            {format(new Date(groupEntry.updatedAt), 'PP')}
                         </Text>
                     </div>
-                )}
-                <div className="flex items-center gap-1">
-                    <Calendar className="text-text-secondary" />
-                    <Text color="text-text-secondary">Updated At:</Text>
-                    <Text className="font-medium">
-                        {format(groupEntry.updatedAt.toString(), 'PPP')}
-                    </Text>
                 </div>
             </div>
-            <div className="grid w-full grid-cols-2 items-center gap-2">
+
+            {/* Bottom-Aligned Action Buttons (TODO.md Item 13) */}
+            <div className="mt-6 grid w-full grid-cols-2 items-center gap-2 pt-1">
                 <Button
-                    variant="secondary"
+                    size="sm"
+                    variant="outline"
                     onClick={() => handleCopyPassword(groupEntry.encryptedBlob)}
+                    className="w-full text-xs"
                 >
-                    Copy Password
+                    Copy Key
                 </Button>
                 <VaultEntryDetailsSheet vaultEntry={groupEntry} />
             </div>

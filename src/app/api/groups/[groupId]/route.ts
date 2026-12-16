@@ -1,18 +1,18 @@
-import { NextResponse } from 'next/server';
-import { handleErrorOnServerSideAPICalls } from '@/lib/api';
+import { getServerAuthHeader, getServerBaseUrl } from '@/lib/api-server';
 import {
     DeleteProfileResponse,
     HTTP_STATUS_CODE,
     SingleGroupResponse
 } from '@/lib/types/api';
-import logger from '@/lib/logger';
+import { handleErrorOnServerSideAPICalls, logger } from 'get-elementa-ui';
+import { NextResponse } from 'next/server';
 
 /** Get information for a specific K8s cluster for a specific project. */
 /** Handle user login request. */
 export async function PATCH(req: Request) {
     const headers = await req.headers;
     const groupId = headers.get('x-group-id') as string;
-    const targetUrl = `${process.env.SERVER_BASE_URL}/groups/${groupId}`;
+    const targetUrl = `${getServerBaseUrl(req)}/groups/${groupId}`;
     const body = await req.json();
 
     logger.info(
@@ -24,7 +24,7 @@ export async function PATCH(req: Request) {
             method: 'PATCH',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: headers.get('Authorization') as string
+                Authorization: (await getServerAuthHeader(req)) || ''
             },
             body: JSON.stringify(body)
         });
@@ -50,7 +50,7 @@ export async function GET(req: Request) {
     const headers = await req.headers;
     const groupId = headers.get('x-group-id') as string;
 
-    const targetUrl = `${process.env.SERVER_BASE_URL}/groups/${groupId}`;
+    const targetUrl = `${getServerBaseUrl(req)}/groups/${groupId}`;
     logger.info(
         `[GET] ${targetUrl} | Fetching group details for group: ${groupId}`
     );
@@ -60,7 +60,7 @@ export async function GET(req: Request) {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: headers.get('Authorization')
+                Authorization: (await getServerAuthHeader(req)) || ''
             }
         });
 
@@ -82,7 +82,7 @@ export async function DELETE(req: Request) {
     const groupId = req.headers.get('x-group-id') as string;
     const headers = await req.headers;
 
-    const targetUrl = `${process.env.SERVER_BASE_URL}/groups/${groupId}`;
+    const targetUrl = `${getServerBaseUrl(req)}/groups/${groupId}`;
     logger.info(`[DELETE] ${targetUrl} | Deleting group ${groupId}`);
 
     try {
@@ -90,7 +90,7 @@ export async function DELETE(req: Request) {
             method: 'DELETE',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: headers.get('Authorization')
+                Authorization: (await getServerAuthHeader(req)) || ''
             }
         });
 
