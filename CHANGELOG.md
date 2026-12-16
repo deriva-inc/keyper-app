@@ -1,5 +1,13 @@
 # CHANGELOG
 
+### [0.85.0] - 2026-12-16
+
+---
+
+#### Added
+
+- Update Group service with proper architecture and fix all the issues.
+
 ### [0.84.0] - 2026-12-15
 
 ---
